@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HG6 Steuerung (Prototyp)</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 420px; padding: 16px; font-family: system-ui, sans-serif; background: #111; color: #eee; }
+  h1 { font-size: 1.1rem; margin: 0 0 8px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 14px; padding: 18px; width: 100%; background: #333; color: #fff; touch-action: manipulation; }
+  button:disabled { opacity: .35; }
+  #status { min-height: 2.6em; color: #bbb; margin: 8px 0; }
+  .speed { text-align: center; margin: 12px 0; }
+  #actual { font-size: 4.5rem; font-weight: 700; line-height: 1; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .row button { font-size: 2rem; }
+  #start { background: #1b7f3b; margin-bottom: 12px; }
+  #stop { background: #c62828; font-size: 1.8rem; padding: 30px; }
+  .warn { font-size: .85rem; color: #ffcc80; }
+  pre { font-size: .7rem; white-space: pre-wrap; word-break: break-all; max-height: 240px; overflow: auto; background: #000; padding: 8px; }
+</style>
+</head>
+<body>
+<h1>HG6 Steuerung (Prototyp)</h1>
+<button id="connect">Verbinden</button>
+<div id="status">Nicht verbunden</div>
+
+<div class="speed">
+  <div id="actual">–</div>
+  <div>km/h (vom Band) · Soll: <span id="target">–</span></div>
+</div>
+
+<div class="row">
+  <button id="minus" disabled>−</button>
+  <button id="plus" disabled>+</button>
+</div>
+<button id="start" disabled>Start</button>
+<button id="stop" disabled>STOPP</button>
+
+<p class="warn">Sicherheitsschlüssel anstecken. Erste Tests ohne Person auf dem Band. Im Notfall Schlüssel ziehen, nicht auf die App verlassen. Testlimit: 6 km/h.</p>
+
+<details>
+  <summary>Protokoll (für Fehlersuche)</summary>
+  <button id="copy">Protokoll kopieren</button>
+  <pre id="log"></pre>
+</details>
+
+<script>
+'use strict';
+// Bluetooth Fitness Machine Service (FTMS)
+const SERVICE = 0x1826, CONTROL = 0x2ad9, DATA = 0x2acd, RANGE = 0x2ad4, STATUS = 0x2ada;
+const STEP = 0.5, TEST_MAX = 6.0;
+const RESULTS = { 1: 'OK', 2: 'nicht unterstützt', 3: 'ungültiger Wert', 4: 'fehlgeschlagen', 5: 'keine Steuerfreigabe' };
+
+const $ = id => document.getElementById(id);
+const logLines = [];
+let device = null, control = null, hasData = false, busy = false;
+let min = 1.0, max = TEST_MAX;
+let actual = null, target = null;
+let stopped = false;        // nach STOPP: +/- gesperrt bis Start oder Band steht
+let startedAt = 0, lastSetAt = 0;
+let chain = Promise.resolve(), epoch = 0;
+let lastData = '';
+
+const hex = v => Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), b => b.toString(16).padStart(2, '0')).join(' ');
+const fmt = v => v === null ? '–' : v.toFixed(1).replace('.', ',');
+
+function log(msg) {
+  logLines.push(new Date().toLocaleTimeString('de-DE') + ' ' + msg);
+  if (logLines.length > 400) logLines.shift();
+  $('log').textContent = logLines.join('\n');
+}
+function status(msg) { $('status').textContent = msg; log(msg); }
+
+function running() {
+  if (stopped) return false;
+  if (hasData && actual !== null) return actual > 0;
+  return startedAt > 0 && Date.now() - startedAt > 5000;   // Countdown abwarten
+}
+
+function render() {
+  const on = control !== null;
+  $('actual').textContent = fmt(actual);
+  $('target').textContent = fmt(target);
+  $('connect').disabled = on || busy;
+  $('start').disabled = !on;
+  $('stop').disabled = !on;
+  $('minus').disabled = $('plus').disabled = !(on && running());
+}
+
+// Befehle nacheinander senden. urgent verwirft alle noch wartenden Befehle.
+function send(bytes, urgent) {
+  if (urgent) epoch++;
+  const mine = epoch;
+  chain = chain.then(async () => {
+    if (mine !== epoch || !control) return;
+    const data = new Uint8Array(bytes);
+    log('> ' + hex(data));
+    await control.writeValueWithResponse(data);
+    await new Promise(r => setTimeout(r, 150));
+  }).catch(e => status('Senden fehlgeschlagen: ' + e.message));
+  return chain;
+}
+
+function onResponse(e) {
+  const v = e.target.value;
+  log('< Antwort ' + hex(v));
+  if (v.byteLength >= 3 && v.getUint8(0) === 0x80 && v.getUint8(2) !== 1) {
+    status('Band meldet: ' + (RESULTS[v.getUint8(2)] || 'Fehler ' + v.getUint8(2)));
+  }
+}
+
+function onData(e) {
+  const v = e.target.value;
+  const h = hex(v);
+  if (h !== lastData) { log('< Daten ' + h); lastData = h; }
+  // Flag-Bit 0 = 0 bedeutet: aktuelle Geschwindigkeit ist enthalten
+  if (v.byteLength >= 4 && (v.getUint16(0, true) & 1) === 0) {
+    actual = v.getUint16(2, true) / 100;
+    hasData = true;
+    if (actual === 0) stopped = false;
+    render();
+  }
+}
+
+function onMachineStatus(e) {
+  const v = e.target.value;
+  log('< Status ' + hex(v));
+  const op = v.getUint8(0);
+  if (op === 0x02 || op === 0x03) {           // gestoppt/pausiert bzw. Sicherheitsschlüssel
+    epoch++; stopped = true; startedAt = 0; target = null;
+  } else if (op === 0x04) {                   // gestartet
+    stopped = false; startedAt = Date.now(); setTimeout(render, 5100);
+  } else if (op === 0x05 && v.byteLength >= 3) { // Tempo geändert (auch per Fernbedienung)
+    target = v.getUint16(1, true) / 100;
+  } else if (op === 0xff) {                   // Steuerfreigabe verloren
+    send([0x00]);
+  }
+  render();
+}
+
+async function subscribe(service, uuid, handler) {
+  const c = await service.getCharacteristic(uuid);
+  c.addEventListener('characteristicvaluechanged', handler);
+  await c.startNotifications();
+  return c;
+}
+
+function reset() {
+  epoch++;
+  control = null; hasData = false; actual = null; target = null; stopped = false; startedAt = 0; lastSetAt = 0;
+  render();
+}
+
+// Absichtlich trennen, ohne die Warnmeldung auszulösen
+function drop() {
+  if (!device) return;
+  device.removeEventListener('gattserverdisconnected', onDisconnect);
+  if (device.gatt.connected) device.gatt.disconnect();
+}
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    status('Kein Web Bluetooth. Bitte in Chrome auf Android über eine https-Adresse öffnen.');
+    return;
+  }
+  busy = true; render();
+  try {
+    const d = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'CITYSPORTS' }],
+      optionalServices: [SERVICE]
+    });
+    drop();
+    reset();
+    device = d;
+    device.addEventListener('gattserverdisconnected', onDisconnect);
+    status('Verbinde mit ' + device.name + ' …');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+
+    const cp = await subscribe(service, CONTROL, onResponse);
+    try { await subscribe(service, DATA, onData); } catch (e) { log('Keine Laufbanddaten: ' + e.message); }
+    try { await subscribe(service, STATUS, onMachineStatus); } catch (e) { log('Kein Maschinenstatus: ' + e.message); }
+    min = 1.0; max = TEST_MAX;
+    try {
+      const r = await (await service.getCharacteristic(RANGE)).readValue();
+      log('< Tempobereich ' + hex(r));
+      const lo = r.getUint16(0, true) / 100, hi = r.getUint16(2, true) / 100;
+      if (lo > 0 && hi > lo) { min = lo; max = Math.min(hi, TEST_MAX); }
+    } catch (e) { log('Kein Tempobereich: ' + e.message); }
+
+    control = cp;
+    await send([0x00]);                        // Steuerfreigabe anfordern
+    status('Verbunden mit ' + device.name + ' (' + fmt(min) + '–' + fmt(max) + ' km/h)');
+    try { await navigator.wakeLock.request('screen'); } catch (e) { /* optional */ }
+  } catch (e) {
+    drop();
+    reset();
+    status('Verbindung fehlgeschlagen: ' + e.message);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+function onDisconnect() {
+  reset();
+  status('Verbindung getrennt. Das Band läuft eventuell weiter!');
+}
+
+async function start() {
+  stopped = false;
+  startedAt = Date.now();
+  target = min;
+  lastSetAt = 0;
+  render();
+  setTimeout(render, 5100);
+  await send([0x00]);
+  await send([0x07]);
+}
+
+function stop() {
+  stopped = true; startedAt = 0; target = null;
+  render();
+  send([0x08, 0x01], true);
+}
+
+function change(delta) {
+  if (!running()) return;
+  // Länger nichts gesendet: vom echten Tempo ausgehen (z. B. nach Fernbedienung)
+  const fresh = Date.now() - lastSetAt < 4000;
+  let base = target;
+  if (base === null || (!fresh && actual !== null)) base = actual !== null ? actual : min;
+  target = Math.round(Math.min(max, Math.max(min, base + delta)) * 10) / 10;
+  lastSetAt = Date.now();
+  const raw = Math.round(target * 100);
+  render();
+  send([0x02, raw & 0xff, raw >> 8]);
+}
+
+$('connect').onclick = connect;
+$('start').onclick = start;
+$('stop').onclick = stop;
+$('plus').onclick = () => change(STEP);
+$('minus').onclick = () => change(-STEP);
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(logLines.join('\n')); status('Protokoll kopiert'); }
+  catch (e) { status('Kopieren nicht möglich, bitte Screenshot machen'); }
+};
+render();
+</script>
+</body>
+</html>
