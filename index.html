@@ -86,12 +86,16 @@
   #history { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
   #history header { display: flex; justify-content: space-between; align-items: center; }
   #history header span { color: var(--text); }
+  .nowrap { white-space: nowrap; }
   #history button { background: none; color: var(--muted); font-size: .8rem; font-weight: 500; padding: 6px 0 6px 12px; }
   #history strong { display: block; font-size: 2rem; margin: 6px 0 10px; }
   #history dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; }
   #history dl div { display: flex; flex-direction: column-reverse; }
   #history dd { font-size: 1.05rem; }
 
+  .backup { margin-bottom: 14px; }
+  .backup p { margin: 6px 0 0; }
+  #backupError { color: var(--warn); font-size: .85rem; }
   .setting { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
   .setting strong { display: block; font-size: 1.5rem; margin-top: 4px; }
   #viewProfile > p { margin: 0 10px; }
@@ -261,7 +265,14 @@
       <div><div class="muted">Körpergröße</div><strong id="heightValue"></strong></div>
       <button id="edit">Ändern</button>
     </div>
-    <p class="muted">Sicherheitsschlüssel anstecken. Im Notfall Schlüssel ziehen, nicht auf die App verlassen. App-Limit: 6 km/h.</p>
+    <div class="card backup">
+      <h3>Datensicherung</h3>
+      <p id="backupInfo" class="muted"></p>
+      <div class="row"><button id="exportBtn">Sichern</button><button id="importBtn">Einlesen</button></div>
+      <input id="importFile" type="file" hidden>
+      <p id="backupError" role="alert" hidden></p>
+    </div>
+    <p class="muted">Sicherheitsschlüssel anstecken. Im Notfall Schlüssel ziehen, nicht auf die App verlassen. Höchsttempo laut Band: <span id="maxInfo">6,0</span> km/h. Mehr als 6 km/h gibt das HG6 vermutlich nur mit der Fernbedienung in der Halterung frei. Die App geht nie über 12 km/h.</p>
     <div class="row"><button class="install" hidden>App installieren</button></div>
     <p class="muted tip install-hint" hidden>Als App installieren: im Chrome-Menü ⋮ „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen.</p>
     <details>
@@ -282,7 +293,9 @@
 'use strict';
 // Bluetooth Fitness Machine Service (FTMS)
 const SERVICE = 0x1826, CONTROL = 0x2ad9, DATA = 0x2acd, RANGE = 0x2ad4, STATUS = 0x2ada, FEATURE = 0x2acc;
-const STEP = 0.5, TEST_MAX = 6.0;
+const STEP = 0.5;
+const DEFAULT_MAX = 6.0;     // bis das Band seinen Bereich meldet
+const HARD_MAX = 12.0;       // darüber geht die App nie, egal was das Band meldet
 const ECHO_MS = 2000;       // so lange kommen Rückmeldungen zu eigenen Befehlen verspätet an
 const COUNTDOWN_MS = 6000;  // so lange nach Start gilt das Band als „läuft gleich“
 const SILENT_MS = 5000;     // Funkstille, nach der eine Stopp-Meldung des Bands als Stillstand zählt
@@ -292,7 +305,8 @@ const RESULTS = { 1: 'OK', 2: 'nicht unterstützt', 3: 'ungültiger Wert', 4: 'f
 const $ = id => document.getElementById(id);
 const logLines = [];
 let device = null, control = null, hasData = false, busy = false;
-let min = 1.0, max = TEST_MAX;
+let min = 1.0, max = DEFAULT_MAX;
+let rangeChar = null, rangePending = false;
 let actual = null, target = null;
 let stopped = false;        // nach STOPP: +/- gesperrt bis Start oder Band steht
 let startedAt = 0, lastSetAt = 0;
@@ -396,6 +410,69 @@ function removeTraining(id) {
   render();
 }
 
+const BACKUP_KEY = 'hg6.gesichert';
+
+function showBackup() {
+  let at = 0;
+  try { at = Number(localStorage.getItem(BACKUP_KEY)) || 0; } catch (e) { /* ohne Speicher */ }
+  $('backupInfo').textContent = at
+    ? 'Zuletzt gesichert am ' + new Date(at).toLocaleString('de-DE', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '.'
+    : 'Noch nie gesichert. Die Datei landet im Download-Ordner.';
+}
+
+function exportTrainings() {
+  persist();
+  const d = new Date(), two = n => String(n).padStart(2, '0');
+  const day = d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  const data = { app: 'HG6 Laufband', version: 1, exportiert: d.toISOString(), trainings };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  a.download = 'HG6 Trainings ' + day + '.json';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  try { localStorage.setItem(BACKUP_KEY, Date.now()); } catch (e) { /* ohne Speicher */ }
+  showBackup();
+  status('Sicherung gespeichert: ' + trainings.length + (trainings.length === 1 ? ' Training' : ' Trainings'));
+}
+
+function validTraining(t) {
+  const ok = (v, top) => Number.isFinite(v) && v >= 0 && v <= top;
+  const latest = Date.now() + 864e5;
+  return !!t && ok(t.id, latest) && t.id > Date.UTC(2020, 0, 1) && ok(t.sec, 86400) && ok(t.m, 500000)
+    && ok(t.steps, 1e6) && (t.end === undefined || ok(t.end, latest));
+}
+
+async function importTrainings(file) {
+  $('backupError').hidden = true;
+  let list;
+  try {
+    const data = JSON.parse(await file.text());
+    list = (Array.isArray(data) ? data : data.trainings).filter(validTraining).map(t => {
+      const clean = { id: t.id, sec: Math.round(t.sec), m: Math.round(t.m), steps: Math.round(t.steps) };
+      if (t.end !== undefined) clean.end = t.end;
+      return clean;
+    });
+    if (!list.length) throw new Error('keine Trainings');
+  } catch (e) {
+    $('backupError').textContent = 'In dieser Datei sind keine lesbaren Trainings. Wähle eine Sicherung der HG6-App.';
+    $('backupError').hidden = false;
+    return;
+  }
+  const known = new Map(trainings.map(t => [t.id, t]));
+  const fresh = list.filter(t => !known.has(t.id)).length;
+  if (!confirm(list.length + (list.length === 1 ? ' Training' : ' Trainings') + ' in der Datei, davon ' + fresh + ' neu. Einlesen?')) return;
+  for (const t of list) {
+    const old = known.get(t.id);
+    if (t.id === trainingId) continue;              // laufendes Training nicht überschreiben
+    if (!old || t.sec > old.sec) known.set(t.id, t);  // bei Doppelten zählt das längere
+  }
+  trainings = [...known.values()].sort((a, b) => b.id - a.id);
+  writeTrainings();
+  status('Sicherung eingelesen: ' + fresh + ' neu');
+}
+
 function el(tag, text, className) {
   const e = document.createElement(tag);
   if (text !== undefined) e.textContent = text;
@@ -423,9 +500,15 @@ function renderHistory() {
 
   $('history').replaceChildren(...trainings.map(t => {
     const li = el('li', undefined, 'card'), head = el('header'), del = el('button', 'Löschen');
-    const when = new Date(t.id).toLocaleString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+    const day = new Date(t.id).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    const time = ms => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    // Ältere Einträge haben keine Endzeit
+    const when = el('span', undefined, 'muted');
+    // Uhrzeit nie mitten im Bereich umbrechen
+    if (t.end > t.id) when.append(day + ', ', el('span', time(t.id) + '–' + time(t.end), 'nowrap'));
+    else when.append(day + ' um ', el('span', time(t.id), 'nowrap'));
     del.onclick = () => removeTraining(t.id);
-    head.append(el('span', when, 'muted'), del);
+    head.append(when, del);
     const stats = el('dl');
     for (const [label, value] of [['Dauer', clock(t.sec)], ['Schritte, ca.', t.steps.toLocaleString('de-DE')], ['Ø km/h', fmt(t.m / t.sec * 3.6)]]) {
       const cell = el('div');
@@ -704,6 +787,7 @@ function render() {
     $(fs).disabled = $(pill).disabled;
     $(fs).textContent = $(pill).textContent;
   }
+  $('maxInfo').textContent = fmt(max);
   $('chip').textContent = on ? 'Verbunden' : busy ? 'Verbinde …' : 'Getrennt';
   $('chip').classList.toggle('on', on);
   const rolling = on && actual > 0;
@@ -780,6 +864,7 @@ function onMachineStatus(e) {
     epoch++; stopped = true; startedAt = 0; target = null; haltAt = Date.now();
   } else if (op === 0x04) {                   // gestartet
     stopped = false; haltAt = 0; startedAt = Date.now(); setTimeout(render, COUNTDOWN_MS + 100);
+    readRange();                              // Modus kann sich geändert haben
   } else if (op === 0x05 && v.byteLength >= 3) { // Tempo geändert (auch per Fernbedienung)
     // Echos eigener Befehle und das Ausrollen nach STOPP dürfen das Soll nicht überschreiben
     const kmh = v.getUint16(1, true) / 100;
@@ -822,14 +907,38 @@ async function setup() {
   // Nur zur Diagnose: Welche Werte das Band laut eigener Angabe liefert
   try { log('< Funktionen ' + hex(await (await service.getCharacteristic(FEATURE)).readValue())); }
   catch (e) { log('Keine Funktionsliste: ' + e.message); }
-  min = 1.0; max = TEST_MAX;
+  min = 1.0; max = DEFAULT_MAX; rangeChar = null;
   try {
-    const r = await (await service.getCharacteristic(RANGE)).readValue();
-    log('< Tempobereich ' + hex(r));
-    const lo = r.getUint16(0, true) / 100, hi = r.getUint16(2, true) / 100;
-    if (lo > 0 && hi > lo) { min = lo; max = Math.min(hi, TEST_MAX); }
+    rangeChar = await service.getCharacteristic(RANGE);
+    applyRange(await rangeChar.readValue(), true);
   } catch (e) { log('Kein Tempobereich: ' + e.message); }
   return cp;
+}
+
+// Das HG6 meldet je nach Modus 6 oder (vermutlich) 12 km/h als Höchsttempo
+function applyRange(r, initial = false) {
+  const lo = r.getUint16(0, true) / 100, hi = r.getUint16(2, true) / 100;
+  if (!(lo > 0 && hi > lo)) return;
+  const top = Math.min(hi, HARD_MAX);
+  if (!initial && lo === min && top === max) return;
+  log('< Tempobereich ' + hex(r));
+  const before = max;
+  min = lo; max = top;
+  if (target !== null) target = Math.min(Math.max(target, min), max);
+  if (!initial && max !== before) status('Band erlaubt jetzt bis ' + fmt(max) + ' km/h');
+  render();
+}
+
+// Neu lesen, eingereiht hinter die Befehle: Bluetooth verträgt keine gleichzeitigen Zugriffe
+function readRange() {
+  if (!rangeChar || rangePending) return;
+  rangePending = true;
+  const c = rangeChar, mine = epoch;
+  chain = chain.then(async () => {
+    if (mine !== epoch || !control || c !== rangeChar) return;   // Stopp hat Vorrang
+    applyRange(await c.readValue());
+  }).catch(e => log('Tempobereich nicht lesbar: ' + e.message))
+    .finally(() => { rangePending = false; });
 }
 
 async function connect() {
@@ -890,7 +999,9 @@ async function start() {
   render();
   setTimeout(render, COUNTDOWN_MS + 100);
   send([0x00]);                // beide sofort einreihen, damit Stopp auch den zweiten verwirft
-  await send([0x07]);
+  const done = send([0x07]);
+  readRange();
+  await done;
 }
 
 function stop() {
@@ -909,6 +1020,13 @@ function change(delta) {
 }
 
 $('connect').onclick = connect;
+$('exportBtn').onclick = exportTrainings;
+$('importBtn').onclick = () => $('importFile').click();
+$('importFile').onchange = e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (file) importTrainings(file);
+};
 for (const b of document.querySelectorAll('.install')) b.onclick = install;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; showInstall(); });
 window.addEventListener('appinstalled', () => { installEvent = null; showInstall(); });
@@ -963,6 +1081,7 @@ resumeTraining();
 renderHistory();
 warnIfStillMoving();
 showInstall();
+showBackup();
 takeShared();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => log('Offline-Start nicht verfügbar: ' + e.message));
 setInterval(() => { tick(); render(); }, 500);
