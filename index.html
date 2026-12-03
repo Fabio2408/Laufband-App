@@ -40,6 +40,13 @@
   .primary { width: 100%; min-height: 58px; font-size: 1.1rem; }
 
   .top { display: flex; justify-content: space-between; align-items: center; padding: 0 10px; }
+  .chips { display: flex; align-items: center; gap: 8px; }
+  #hrBtn { display: flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: .8rem; font-weight: 500; color: var(--muted); border: 1px solid var(--line); background: rgba(255,255,255,.05); }
+  #hrBtn svg { width: 14px; height: 14px; fill: #6b707b; }
+  #hrBtn.on { color: var(--text); font-weight: 700; }
+  #hrBtn.on svg { fill: #ff4b5c; }
+  .hrcard { margin-bottom: 14px; }
+  .hrcard p { margin: 6px 0 0; font-size: .8rem; }
   .chip { display: flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 500; color: var(--muted); border: 1px solid var(--line); background: rgba(255,255,255,.05); border-radius: 99px; padding: 6px 12px; }
   .chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
   .chip.on { color: var(--text); }
@@ -257,7 +264,10 @@
 <body>
 <header class="top">
   <h1>HG6</h1>
-  <span id="chip" class="chip">Getrennt</span>
+  <div class="chips">
+    <button id="hrBtn" aria-label="Puls" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.4-4.5-9.4-9.1C1.2 8.6 3.3 5 6.8 5c2 0 3.4 1.1 4.2 2.4h2C13.8 6.1 15.2 5 17.2 5c3.5 0 5.6 3.6 4.2 6.9C19.4 16.5 12 21 12 21z"/></svg><span id="hrText">Puls</span></button>
+    <span id="chip" class="chip">Getrennt</span>
+  </div>
 </header>
 <div id="status" role="status"></div>
 
@@ -291,6 +301,7 @@
             <div><dt>Zeit</dt><dd class="v-time">0:00</dd></div>
             <div><dt>km/h</dt><dd class="v-speed">–</dd></div>
             <div><dt>Strecke</dt><dd class="v-dist">0 m</dd></div>
+            <div id="fsHr" hidden><dt>Puls</dt><dd id="fsBpm">–</dd></div>
             <div id="fsProg" hidden><dt id="fsPhase">Programm</dt><dd id="fsLeft">0:00</dd></div>
           </dl>
           <button class="round v-minus" aria-label="Langsamer" disabled>−</button>
@@ -417,6 +428,11 @@
       </div>
       <p class="muted">Ansage von Zeit, Strecke und Tempo. Programme kündigen jeden Tempowechsel mit Pieptönen an, bei eingeschalteten Ansagen auch mit Stimme.</p>
     </div>
+    <div class="card hrcard">
+      <h3>Puls</h3>
+      <p class="muted">Ein Brustgurt mit Bluetooth lässt sich direkt verbinden. Die Galaxy Watch sendet ihren Puls nur mit einer Zusatz-App auf der Uhr, z. B. „Heart for Bluetooth“ aus dem Play Store der Uhr: dort starten, dann hier verbinden.</p>
+      <div class="row"><button id="hrConnect">Puls verbinden</button></div>
+    </div>
     <div class="card backup">
       <h3>Datensicherung</h3>
       <p id="backupInfo" class="muted"></p>
@@ -519,6 +535,7 @@ function persist() {
   if (trainingId === null || sec < MIN_SAVE) return;
   const entry = { id: trainingId, sec: Math.round(sec), m: Math.round(meters), steps: Math.round(steps), end: Math.round(lastMoveAt || Date.now()) };
   if (progName) entry.prog = progName;
+  if (hrTime >= 30) { entry.hrAvg = Math.round(hrSum / hrTime); entry.hrMax = hrMax; entry.hrSec = Math.round(hrTime); }
   const i = trainings.findIndex(t => t.id === trainingId);
   if (i < 0) trainings.unshift(entry); else trainings[i] = entry;
   lastSavedAt = Date.now();
@@ -531,6 +548,7 @@ function finish() {
   sec = meters = steps = 0;
   trainingId = null;
   program = null; progName = null;
+  hrSum = hrTime = hrMax = 0;
   syncAnnouncements();
   try { localStorage.removeItem(OPEN_KEY); } catch (e) { /* ohne Speicher */ }
 }
@@ -543,6 +561,7 @@ function resumeTraining() {
   if (t && t.end && Date.now() - t.end < NEW_AFTER) {
     trainingId = t.id; sec = t.sec; meters = t.m; steps = t.steps; lastMoveAt = t.end; lastSavedAt = Date.now();
     progName = t.prog || null;
+    hrTime = t.hrSec || 0; hrSum = (t.hrAvg || 0) * hrTime; hrMax = t.hrMax || 0;
     syncAnnouncements();
   } else {
     try { localStorage.removeItem(OPEN_KEY); } catch (e) { /* ohne Speicher */ }
@@ -612,6 +631,9 @@ async function importTrainings(file) {
       const clean = { id: t.id, sec: Math.round(t.sec), m: Math.round(t.m), steps: Math.round(t.steps) };
       if (t.end !== undefined) clean.end = t.end;
       if (typeof t.prog === 'string' && t.prog.length <= 40) clean.prog = t.prog;
+      if ([t.hrAvg, t.hrMax, t.hrSec].every(Number.isFinite) && t.hrAvg >= 25 && t.hrMax <= 250 && t.hrSec <= 86400) {
+        clean.hrAvg = Math.round(t.hrAvg); clean.hrMax = Math.round(t.hrMax); clean.hrSec = Math.round(t.hrSec);
+      }
       return clean;
     });
     if (!list.length) throw new Error('keine Trainings');
@@ -679,10 +701,92 @@ function renderHistory() {
     const total = el('strong');
     setDistance(total, t.m);
     li.append(head, total);
-    if (t.prog) li.append(el('div', t.prog, 'muted progname'));
+    const extra = [t.prog, t.hrAvg ? 'Ø Puls ' + t.hrAvg + ' (max ' + t.hrMax + ')' : ''].filter(Boolean).join(', ');
+    if (extra) li.append(el('div', extra, 'muted progname'));
     li.append(stats);
     return li;
   }));
+}
+
+// ---------- Puls: Brustgurt oder Uhr mit Puls-Sender (Bluetooth-Standard 0x180D) ----------
+const HR_SERVICE = 0x180d, HR_MEASURE = 0x2a37, HR_KEY = 'hg6.puls';
+let hrDevice = null, hrChar = null, hrBusy = false, hrKnown = false;
+let bpm = null, bpmAt = 0;
+let hrSum = 0, hrTime = 0, hrMax = 0;    // Puls des aktuellen Trainings, nur während das Band läuft
+const bpmFresh = () => hrChar !== null && bpm !== null && Date.now() - bpmAt < 5000;
+
+function onHeartRate(e) {
+  const v = e.target.value;
+  if (v.byteLength < 2) return;
+  const value = v.getUint8(0) & 1 ? v.getUint16(1, true) : v.getUint8(1);
+  if (value < 25 || value > 240) return;               // 0 heißt meist: kein Hautkontakt
+  if (bpm === null) log('Puls: erster Wert ' + value);
+  bpm = value;
+  bpmAt = Date.now();
+  render();
+}
+
+function dropHr() {
+  if (hrDevice) {
+    hrDevice.removeEventListener('gattserverdisconnected', onHrDisconnect);
+    if (hrDevice.gatt.connected) hrDevice.gatt.disconnect();
+  }
+  hrDevice = null; hrChar = null; bpm = null;
+}
+
+function onHrDisconnect() {
+  hrChar = null; bpm = null;
+  log('Puls getrennt');
+  status('Puls getrennt. Zum Neuverbinden oben auf das Herz tippen.');
+  render();
+}
+
+async function connectHr() {
+  if (hrBusy) return;
+  if (!navigator.bluetooth) { status('Kein Web Bluetooth. Bitte in Chrome auf Android öffnen.'); return; }
+  hrBusy = true; render();
+  try {
+    const d = await navigator.bluetooth.requestDevice({ filters: [{ services: [HR_SERVICE] }] });
+    dropHr();
+    hrDevice = d;
+    d.addEventListener('gattserverdisconnected', onHrDisconnect);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const service = await (await d.gatt.connect()).getPrimaryService(HR_SERVICE);
+        const c = await service.getCharacteristic(HR_MEASURE);
+        c.addEventListener('characteristicvaluechanged', onHeartRate);
+        await c.startNotifications();
+        hrChar = c;
+        break;
+      } catch (e) {
+        if (attempt === 3) throw e;
+        log('Puls: Versuch ' + attempt + ' fehlgeschlagen: ' + e.message);
+        await new Promise(r => setTimeout(r, 1000));
+      }
+    }
+    hrKnown = true;
+    try { localStorage.setItem(HR_KEY, '1'); } catch (e) { /* ohne Speicher */ }
+    log('Puls verbunden mit ' + (d.name || 'unbenanntem Gerät'));
+    status('Puls verbunden' + (d.name ? ': ' + d.name : ''));
+  } catch (e) {
+    if (e.name === 'NotFoundError') log('Puls: Auswahl abgebrochen');   // auch wenn kein Gerät gefunden wurde
+    else status('Puls nicht verbunden: ' + e.message, true);
+    dropHr();
+  } finally {
+    hrBusy = false;
+    render();
+  }
+}
+
+function renderHr() {
+  const on = hrChar !== null, fresh = bpmFresh();
+  $('hrBtn').hidden = !(hrKnown || on);
+  $('hrBtn').classList.toggle('on', on && fresh);
+  $('hrText').textContent = hrBusy ? '…' : on ? (fresh ? String(bpm) : '–') : 'Puls';
+  $('hrConnect').textContent = on ? 'Puls trennen' : hrBusy ? 'Verbinde …' : 'Puls verbinden';
+  $('hrConnect').disabled = hrBusy;
+  $('fsHr').hidden = !on;
+  $('fsBpm').textContent = fresh ? String(bpm) : '–';
 }
 
 // ---------- Tagesziel ----------
@@ -822,8 +926,9 @@ function goalSpeech() {
 }
 function announce() {
   const slot = Math.floor(sec / 300), km = Math.floor(meters / 1000);
-  if (slot > annSlot && voice === '5min') say(Math.floor(sec / 60) + ' Minuten. ' + distSpeech(meters) + '. ' + kmhSpeech(actual) + '.' + goalSpeech());
-  if (km > annKm && voice === '1km') say(km + ' Kilometer. ' + Math.floor(sec / 60) + ' Minuten. ' + kmhSpeech(actual) + '.' + goalSpeech());
+  const pulse = bpmFresh() ? ' Puls ' + bpm + '.' : '';
+  if (slot > annSlot && voice === '5min') say(Math.floor(sec / 60) + ' Minuten. ' + distSpeech(meters) + '. ' + kmhSpeech(actual) + '.' + pulse + goalSpeech());
+  if (km > annKm && voice === '1km') say(km + ' Kilometer. ' + Math.floor(sec / 60) + ' Minuten. ' + kmhSpeech(actual) + '.' + pulse + goalSpeech());
   annSlot = slot; annKm = km;
 }
 function showVoice() {
@@ -1062,6 +1167,7 @@ function tick() {
   sec += dt;
   meters += m;
   if (heightCm) steps += m / stepLength(actual, heightCm);
+  if (bpmFresh()) { hrSum += bpm * dt; hrTime += dt; hrMax = Math.max(hrMax, bpm); }
   wasMoving = true;
   lastMoveAt = now;
   if (now - lastSavedAt >= 5000) persist();
@@ -1329,6 +1435,7 @@ function render() {
   $('goalText').textContent = 'Heute ' + goalText(today);
   $('goalBar').style.width = Math.min(100, 100 * today / goal.value).toFixed(1) + '%';
   renderProgram();
+  renderHr();
   // Läuft das Band (oder der Countdown), bleibt die Ansicht mit STOPP stehen
   const lock = state === 'moving';
   $('edit').disabled = $('tabHistory').disabled = $('tabProfile').disabled = lock;
@@ -1562,6 +1669,13 @@ function setSpeed(kmh) {
 function change(delta) { setSpeed(current() + delta); }
 
 $('connect').onclick = connect;
+$('hrBtn').onclick = () => { if (!hrChar) connectHr(); };
+$('hrConnect').onclick = () => {
+  if (!hrChar) { connectHr(); return; }
+  dropHr();
+  status('Puls getrennt');
+  render();
+};
 $('progBtn').onclick = () => pickerOpen ? closePicker() : openPicker();
 $('progCancel').onclick = closePicker;
 $('progApply').onclick = () => startProgram(picked);
@@ -1638,6 +1752,7 @@ try {
 try { const v = localStorage.getItem(VOICE_KEY); if (['aus', '5min', '1km'].includes(v)) voice = v; } catch (e) { /* Standard */ }
 loadGoal();
 loadCustom();
+try { hrKnown = localStorage.getItem(HR_KEY) === '1'; } catch (e) { /* ohne Speicher */ }
 showGoal();
 showVoice();
 showHeight();
