@@ -60,14 +60,81 @@
   .stepper button { width: 60px; height: 60px; padding: 0; font-size: 1.8rem; font-weight: 400; background: #2c2e35; }
   #target { display: block; color: var(--text); font-size: 1.25rem; font-weight: 700; }
 
-  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); margin: 10px 0 12px; padding: 16px 8px 14px; text-align: center; }
-  .metrics div { display: flex; flex-direction: column; align-items: center; }
+  .metrics { margin: 10px 0 12px; padding: 16px 8px 12px; text-align: center; }
+  .metrics dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; }
+  .metrics dl > div { display: flex; flex-direction: column; align-items: center; }
   .metrics dd { order: 1; }
   .metrics dt { order: 2; }
   .ico { width: 30px; height: 30px; border-radius: 50%; padding: 6px; margin-bottom: 8px; fill: none; stroke: #111215; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
   dt { color: var(--muted); font-size: .75rem; font-weight: 500; }
   dd { margin: 0; font-size: 1.45rem; font-weight: 700; white-space: nowrap; }
   .hint { text-align: center; margin: 0; }
+
+  /* Tagesziel im Training */
+  .goal { display: flex; align-items: center; gap: 10px; margin: 12px 10px 0; font-size: .78rem; color: var(--muted); text-align: left; white-space: nowrap; }
+  .goal .track { flex: 1; height: 6px; border-radius: 3px; background: #2e3036; overflow: hidden; }
+  .goal .track span { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--green); }
+
+  /* Kopfzeile: Umschalter und Programm */
+  .modes { display: flex; gap: 8px; margin-bottom: 10px; }
+  .modes .seg { flex: 1; margin-bottom: 0; }
+  #progBtn { padding: 0 16px; border: 1px solid var(--line); background: rgba(255,255,255,.04); font-size: .9rem; font-weight: 500; color: var(--muted); }
+  #progBtn[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); font-weight: 700; }
+
+  /* Laufendes Programm */
+  .prog { position: relative; overflow: hidden; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; margin-top: 10px; padding: 12px 16px 14px 20px; }
+  .prog strong { display: block; font-size: 1.05rem; }
+  .prog span.muted { display: block; font-size: .8rem; margin-top: 2px; }
+  #progLeft { font-size: 1.8rem; font-weight: 700; }
+  .prog.soon #progLeft { color: var(--warn); }
+  #progEnd { width: 40px; height: 40px; padding: 0; font-size: 1.2rem; font-weight: 400; background: #2c2e35; }
+  .prog .track { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #2e3036; }
+  .prog .track span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2b78ff, #35e4ff); }
+  .has-prog .hint { display: none; }
+  .watching.has-prog .prog span.muted { display: none; }
+  .watching.has-prog .prog { padding-top: 8px; padding-bottom: 10px; }
+
+  /* Programmauswahl */
+  #progPicker h3 { margin-bottom: 12px; }
+  .choices { display: grid; gap: 8px; }
+  .choice { text-align: left; border-radius: 18px; padding: 12px 16px; background: #24262c; border: 2px solid transparent; font-weight: 500; }
+  .choice strong { display: block; font-size: 1rem; }
+  .choice span { color: var(--muted); font-size: .8rem; }
+  .choice[aria-checked="true"] { border-color: var(--cyan); }
+  .custom { display: grid; gap: 6px; margin-top: 12px; }
+  .custom div { display: grid; grid-template-columns: 1fr 44px 82px 44px; align-items: center; gap: 6px; font-size: .9rem; }
+  .custom button, .stepline button { padding: 0; font-weight: 400; background: #2c2e35; }
+  .custom button { width: 44px; height: 44px; font-size: 1.3rem; }
+  .custom output { text-align: center; font-weight: 700; }
+
+  /* Verlauf: Heute und Wochenbalken */
+  .today { display: flex; align-items: center; gap: 18px; margin-bottom: 10px; }
+  .ring { width: 78px; height: 78px; flex: none; }
+  .ring circle { fill: none; stroke-width: 9; stroke-linecap: round; }
+  .ring .rail { stroke: #2e3036; }
+  #ringArc { stroke: var(--green); }
+  .today strong { display: block; font-size: 1.9rem; line-height: 1.15; margin: 4px 0 2px; }
+  .bars { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); height: 118px; margin-top: 18px; }
+  .bars .day { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .bars .col { flex: 1; display: flex; align-items: flex-end; width: 14px; }
+  .bars i { display: block; width: 100%; min-height: 6px; border-radius: 7px; background: #3a3f4b; }
+  .bars .hit i { background: var(--cyan); }
+  .bars .future { opacity: .4; }
+  .bars small { height: 16px; font-size: .75rem; color: var(--muted); }
+  .bars .now small { color: var(--text); font-weight: 700; }
+  .bars .goalline { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(255,255,255,.3); pointer-events: none; }
+  #barsLabel { margin-top: 8px; font-size: .75rem; }
+  .progname { margin: -6px 0 10px; font-size: .8rem; }
+
+  /* Profil: Ziel und Ansagen */
+  .goalset, .voice { margin-bottom: 14px; }
+  .goalset .setting { margin: 0; }
+  .goalset .seg, .voice .seg { margin: 14px 0 10px; }
+  .seg.three { grid-template-columns: repeat(3, 1fr); }
+  .stepline { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; text-align: center; margin-bottom: 12px; }
+  .stepline button { width: 56px; height: 56px; font-size: 1.6rem; }
+  .stepline output { font-size: 1.4rem; font-weight: 700; }
+  .voice p { margin: 0; font-size: .8rem; }
 
   /* Große Pillen am unteren Rand: grau = weiter, rot = anhalten/beenden */
   .actions { position: fixed; z-index: 1; left: 0; right: 0; bottom: 0; max-width: 440px; margin: 0 auto; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; padding: 14px 28px calc(88px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(34,30,25,.96) 18%); pointer-events: none; }
@@ -148,8 +215,8 @@
   .bar .halt { min-width: 130px; background: var(--stop); color: #fff; }
   @media (orientation: portrait) { .bar dl { order: -1; flex-basis: 100%; justify-content: space-between; } .bar .go, .bar .halt { flex: 1; min-width: 0; } }
 
-  @media (max-height: 780px) { .gauge { width: 196px; } #actual { font-size: 4rem; } .tempo { padding-top: 12px; } }
-  @media (max-height: 680px) { .gauge { width: 164px; } #actual { font-size: 3.4rem; } .stepper { margin-top: -18px; } .metrics { padding: 12px 8px 10px; } .ico { margin-bottom: 4px; } }
+  @media (max-height: 780px) { .gauge { width: 196px; } #actual { font-size: 4rem; } .tempo { padding-top: 12px; } .has-prog .gauge { width: 168px; } .has-prog #actual { font-size: 3.5rem; } .has-prog .stepper { margin-top: -16px; } }
+  @media (max-height: 680px) { .gauge { width: 164px; } #actual { font-size: 3.4rem; } .stepper { margin-top: -18px; } .metrics { padding: 12px 8px 10px; } .ico { margin-bottom: 4px; } .has-prog .gauge { width: 132px; } .has-prog #actual { font-size: 2.8rem; } .has-prog .ico { display: none; } .has-prog .prog span.muted { display: none; } .has-prog .prog { padding-top: 8px; padding-bottom: 10px; } }
 </style>
 </head>
 <body>
@@ -172,9 +239,12 @@
 
 <main id="main" hidden>
   <section id="viewTrain">
-    <div class="seg">
-      <button id="modeGauge" aria-pressed="true">Tacho</button>
-      <button id="modeVideo" aria-pressed="false">Video</button>
+    <div class="modes">
+      <div class="seg">
+        <button id="modeGauge" aria-pressed="true">Tacho</button>
+        <button id="modeVideo" aria-pressed="false">Video</button>
+      </div>
+      <button id="progBtn" aria-pressed="false">Programm</button>
     </div>
 
     <div id="videoCard" hidden>
@@ -186,6 +256,7 @@
             <div><dt>Zeit</dt><dd class="v-time">0:00</dd></div>
             <div><dt>km/h</dt><dd class="v-speed">–</dd></div>
             <div><dt>Strecke</dt><dd class="v-dist">0 m</dd></div>
+            <div id="fsProg" hidden><dt id="fsPhase">Programm</dt><dd id="fsLeft">0:00</dd></div>
           </dl>
           <button class="round v-minus" aria-label="Langsamer" disabled>−</button>
           <button class="round v-plus" aria-label="Schneller" disabled>+</button>
@@ -232,11 +303,28 @@
       </div>
     </div>
 
-    <dl class="metrics card">
+    <div id="progPicker" class="card" hidden>
+      <h3>Programm wählen</h3>
+      <div id="choices" class="choices" role="radiogroup" aria-label="Programme"></div>
+      <div id="custom" class="custom" hidden></div>
+      <div class="row"><button id="progCancel">Abbrechen</button><button id="progApply">Übernehmen</button></div>
+    </div>
+
+    <div id="progCard" class="card prog" hidden>
+      <div><strong id="progPhase"></strong><span id="progNext" class="muted"></span></div>
+      <div id="progLeft" aria-label="Restzeit der Phase">0:00</div>
+      <button id="progEnd" aria-label="Programm beenden">×</button>
+      <div class="track"><span id="progBar"></span></div>
+    </div>
+
+    <div class="metrics card">
+      <dl>
       <div><svg class="ico" style="background:var(--cyan)" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg><dt>Zeit</dt><dd id="time">0:00</dd></div>
       <div><svg class="ico" style="background:var(--purple)" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M9 18h6a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6"/></svg><dt>Strecke</dt><dd id="dist">0 m</dd></div>
       <div><svg class="ico" style="background:var(--green)" viewBox="0 0 24 24" aria-hidden="true"><g fill="#111215" stroke="none"><ellipse cx="7.5" cy="7" rx="3.8" ry="5.2"/><circle cx="7.5" cy="17" r="2.7"/><ellipse cx="16.5" cy="11" rx="3.8" ry="5.2"/><circle cx="16.5" cy="21" r="2.7"/></g></svg><dt>Schritte, ca.</dt><dd id="steps">0</dd></div>
-    </dl>
+      </dl>
+      <div class="goal"><span id="goalText">Heute</span><div class="track"><span id="goalBar"></span></div></div>
+    </div>
 
     <p class="hint muted">Sicherheitsschlüssel anstecken.</p>
 
@@ -250,10 +338,19 @@
 
   <section id="viewHistory" hidden>
     <h2 id="historyTitle">Trainings</h2>
+    <div class="card today">
+      <svg class="ring" viewBox="0 0 80 80" aria-hidden="true">
+        <circle class="rail" cx="40" cy="40" r="33"/>
+        <circle id="ringArc" cx="40" cy="40" r="33" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 40 40)"/>
+      </svg>
+      <div><h3>Heute</h3><strong id="todayValue">0</strong><div id="todayGoal" class="muted"></div></div>
+    </div>
     <div class="card week">
       <h3>Diese Woche</h3>
       <strong id="weekDist">0 m</strong>
       <div id="weekMeta" class="muted"></div>
+      <div id="weekBars" class="bars" role="img"></div>
+      <div id="barsLabel" class="muted"></div>
     </div>
     <p id="empty" class="muted">Noch keine Trainings. Ab 30 Sekunden Laufzeit speichert die App automatisch.</p>
     <ul id="history"></ul>
@@ -264,6 +361,26 @@
     <div class="card setting">
       <div><div class="muted">Körpergröße</div><strong id="heightValue"></strong></div>
       <button id="edit">Ändern</button>
+    </div>
+    <div class="card goalset">
+      <div class="setting">
+        <div><div class="muted">Tagesziel</div><strong id="goalValue"></strong></div>
+        <button id="goalEdit">Ändern</button>
+      </div>
+      <div id="goalEditor" hidden>
+        <div class="seg"><button id="goalMin" aria-pressed="true">Minuten</button><button id="goalSteps" aria-pressed="false">Schritte</button></div>
+        <div class="stepline"><button id="goalMinus" aria-label="Weniger">−</button><output id="goalDraft"></output><button id="goalPlus" aria-label="Mehr">+</button></div>
+        <button id="goalSave" class="primary">Ziel speichern</button>
+      </div>
+    </div>
+    <div class="card voice">
+      <h3>Sprachansagen</h3>
+      <div class="seg three">
+        <button data-voice="aus" aria-pressed="false">Aus</button>
+        <button data-voice="5min" aria-pressed="true">Alle 5 Min</button>
+        <button data-voice="1km" aria-pressed="false">Jeder km</button>
+      </div>
+      <p class="muted">Ansage von Zeit, Strecke und Tempo. Programme kündigen jeden Tempowechsel mit Pieptönen an, bei eingeschalteten Ansagen auch mit Stimme.</p>
     </div>
     <div class="card backup">
       <h3>Datensicherung</h3>
@@ -364,6 +481,7 @@ function writeTrainings() {
 function persist() {
   if (trainingId === null || sec < MIN_SAVE) return;
   const entry = { id: trainingId, sec: Math.round(sec), m: Math.round(meters), steps: Math.round(steps), end: Math.round(lastMoveAt || Date.now()) };
+  if (progName) entry.prog = progName;
   const i = trainings.findIndex(t => t.id === trainingId);
   if (i < 0) trainings.unshift(entry); else trainings[i] = entry;
   lastSavedAt = Date.now();
@@ -375,6 +493,8 @@ function finish() {
   persist();
   sec = meters = steps = 0;
   trainingId = null;
+  program = null; progName = null;
+  syncAnnouncements();
   try { localStorage.removeItem(OPEN_KEY); } catch (e) { /* ohne Speicher */ }
 }
 
@@ -385,6 +505,8 @@ function resumeTraining() {
   const t = trainings.find(x => x.id === id);
   if (t && t.end && Date.now() - t.end < NEW_AFTER) {
     trainingId = t.id; sec = t.sec; meters = t.m; steps = t.steps; lastMoveAt = t.end; lastSavedAt = Date.now();
+    progName = t.prog || null;
+    syncAnnouncements();
   } else {
     try { localStorage.removeItem(OPEN_KEY); } catch (e) { /* ohne Speicher */ }
   }
@@ -452,6 +574,7 @@ async function importTrainings(file) {
     list = (Array.isArray(data) ? data : data.trainings).filter(validTraining).map(t => {
       const clean = { id: t.id, sec: Math.round(t.sec), m: Math.round(t.m), steps: Math.round(t.steps) };
       if (t.end !== undefined) clean.end = t.end;
+      if (typeof t.prog === 'string' && t.prog.length <= 40) clean.prog = t.prog;
       return clean;
     });
     if (!list.length) throw new Error('keine Trainings');
@@ -497,6 +620,7 @@ function renderHistory() {
   const sum = key => week.reduce((a, t) => a + t[key], 0);
   setDistance($('weekDist'), sum('m'));
   $('weekMeta').textContent = week.length + (week.length === 1 ? ' Training, ' : ' Trainings, ') + clock(sum('sec')) + ' Laufzeit';
+  renderToday(monday.getTime());
 
   $('history').replaceChildren(...trainings.map(t => {
     const li = el('li', undefined, 'card'), head = el('header'), del = el('button', 'Löschen');
@@ -517,9 +641,312 @@ function renderHistory() {
     }
     const total = el('strong');
     setDistance(total, t.m);
-    li.append(head, total, stats);
+    li.append(head, total);
+    if (t.prog) li.append(el('div', t.prog, 'muted progname'));
+    li.append(stats);
     return li;
   }));
+}
+
+// ---------- Tagesziel ----------
+const GOAL_KEY = 'hg6.ziel', GOAL_HIT_KEY = 'hg6.zielErreicht';
+const GOAL_STEPS = { min: [5, 5, 240], steps: [500, 500, 30000] };   // Schritt, Minimum, Maximum
+let goal = { type: 'min', value: 30 };
+let goalDraft = null;
+
+function loadGoal() {
+  try {
+    const g = JSON.parse(localStorage.getItem(GOAL_KEY));
+    if (g && GOAL_STEPS[g.type] && g.value > 0) goal = { type: g.type, value: g.value };
+  } catch (e) { /* Standard: 30 Minuten */ }
+}
+const goalLabel = (g = goal) => g.type === 'min' ? g.value + ' Minuten' : g.value.toLocaleString('de-DE') + ' Schritte';
+const dayStart = (ms = Date.now()) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const amountOf = (s, st) => goal.type === 'min' ? s / 60 : st;
+
+// Summe eines Tages; das laufende Training zählt mit seinem aktuellen Stand
+function dayAmount(day) {
+  let s = 0, st = 0;
+  for (const t of trainings) if (dayStart(t.id) === day && t.id !== trainingId) { s += t.sec; st += t.steps; }
+  if (trainingId !== null && dayStart(trainingId) === day) { s += sec; st += steps; }
+  return amountOf(s, st);
+}
+const goalText = a => goal.type === 'min'
+  ? Math.floor(a) + ' von ' + goal.value + ' Min'
+  : Math.round(a).toLocaleString('de-DE') + ' von ' + goal.value.toLocaleString('de-DE') + ' Schritten';
+
+function checkGoal() {
+  if (dayAmount(dayStart()) < goal.value) return;
+  const key = new Date().toDateString() + '|' + goal.type + goal.value;
+  try {
+    if (localStorage.getItem(GOAL_HIT_KEY) === key) return;
+    localStorage.setItem(GOAL_HIT_KEY, key);
+  } catch (e) { return; }
+  beep('done');
+  say('Tagesziel erreicht.');
+  status('Tagesziel erreicht: ' + goalLabel());
+}
+
+function renderToday(monday) {
+  const today = dayStart(), amount = dayAmount(today);
+  $('todayValue').textContent = goal.type === 'min' ? Math.floor(amount) + ' Min' : Math.round(amount).toLocaleString('de-DE') + ' Schritte';
+  $('todayGoal').textContent = (amount >= goal.value ? 'Ziel erreicht: ' : 'Ziel: ') + goalLabel();
+  $('ringArc').setAttribute('stroke-dasharray', Math.min(100, 100 * amount / goal.value).toFixed(1) + ' 100');
+  $('ringArc').style.visibility = amount > 0 ? 'visible' : 'hidden';
+
+  const days = [...Array(7)].map((_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return d.getTime(); });
+  const values = days.map(dayAmount);
+  const top = Math.max(goal.value, ...values) * 1.15;
+  const names = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+  const unit = goal.type === 'min' ? ' Min' : ' Schritte';
+  const cols = days.map((d, i) => {
+    const col = el('div', undefined, 'day'), area = el('span', undefined, 'col'), bar = el('i');
+    bar.style.height = (100 * values[i] / top).toFixed(1) + '%';
+    if (d === today) col.classList.add('now');
+    if (d > today) col.classList.add('future');
+    if (values[i] >= goal.value) col.classList.add('hit');
+    col.title = names[i] + ': ' + Math.round(values[i]).toLocaleString('de-DE') + unit;
+    area.append(bar);
+    col.append(area, el('small', names[i][0]));
+    return col;
+  });
+  const line = el('div', undefined, 'goalline');
+  line.style.bottom = 'calc(22px + (100% - 22px) * ' + (goal.value / top).toFixed(3) + ')';
+  $('weekBars').replaceChildren(...cols, line);
+  $('weekBars').setAttribute('aria-label', cols.map(c => c.title).join(', '));
+  $('barsLabel').textContent = (goal.type === 'min' ? 'Minuten' : 'Schritte') + ' pro Tag, gestrichelt: Tagesziel';
+}
+
+function showGoal() { $('goalValue').textContent = goalLabel(); }
+function drawGoalDraft() {
+  $('goalMin').setAttribute('aria-pressed', goalDraft.type === 'min');
+  $('goalSteps').setAttribute('aria-pressed', goalDraft.type === 'steps');
+  $('goalDraft').textContent = goalLabel(goalDraft);
+}
+function adjustGoal(dir) {
+  const [step, lo, hi] = GOAL_STEPS[goalDraft.type];
+  goalDraft.value = Math.min(hi, Math.max(lo, goalDraft.value + dir * step));
+  drawGoalDraft();
+}
+function saveGoal() {
+  goal = goalDraft;
+  try { localStorage.setItem(GOAL_KEY, JSON.stringify(goal)); } catch (e) { /* nur für diese Sitzung */ }
+  $('goalEditor').hidden = true;
+  showGoal();
+  renderHistory();
+  render();
+  status('Tagesziel: ' + goalLabel());
+}
+
+// ---------- Töne und Sprachansagen ----------
+const VOICE_KEY = 'hg6.ansagen';
+let voice = '5min';                 // aus | 5min | 1km
+let annSlot = 0, annKm = 0;         // zuletzt angesagte 5-Minuten-Marke bzw. Kilometer
+let audio = null;
+
+// Töne brauchen einmal einen Tipp des Nutzers, bevor der Browser sie erlaubt
+function unlockAudio() {
+  try {
+    audio = audio || new AudioContext();
+    if (audio.state === 'suspended') audio.resume();
+  } catch (e) { /* ohne Töne */ }
+}
+function beep(kind) {
+  if (!audio) return;
+  const [freq, dur] = { count: [880, 0.12], change: [1320, 0.35], done: [660, 0.6] }[kind];
+  try {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.4, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(audio.destination);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  } catch (e) { /* ohne Töne */ }
+}
+function say(text) {
+  log('Ansage: ' + text);
+  if (voice === 'aus' || !('speechSynthesis' in window)) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'de-DE';
+    speechSynthesis.speak(u);
+  } catch (e) { /* ohne Stimme */ }
+}
+const kmhSpeech = v => fmt(v) + ' Kilometer pro Stunde';
+const distSpeech = m => m < 1000 ? Math.floor(m) + ' Meter' : (m / 1000).toFixed(2).replace('.', ',') + ' Kilometer';
+
+function syncAnnouncements() { annSlot = Math.floor(sec / 300); annKm = Math.floor(meters / 1000); }
+function goalSpeech() {
+  const left = goal.value - dayAmount(dayStart());
+  if (left <= 0) return '';
+  return goal.type === 'min' ? ' Noch ' + Math.ceil(left) + ' Minuten bis zum Tagesziel.' : ' Noch ' + Math.ceil(left).toLocaleString('de-DE') + ' Schritte bis zum Tagesziel.';
+}
+function announce() {
+  const slot = Math.floor(sec / 300), km = Math.floor(meters / 1000);
+  if (slot > annSlot && voice === '5min') say(Math.floor(sec / 60) + ' Minuten. ' + distSpeech(meters) + '. ' + kmhSpeech(actual) + '.' + goalSpeech());
+  if (km > annKm && voice === '1km') say(km + ' Kilometer. ' + Math.floor(sec / 60) + ' Minuten. ' + kmhSpeech(actual) + '.' + goalSpeech());
+  annSlot = slot; annKm = km;
+}
+function showVoice() {
+  for (const b of document.querySelectorAll('[data-voice]')) b.setAttribute('aria-pressed', b.dataset.voice === voice);
+}
+
+// ---------- Programme ----------
+const CUSTOM_KEY = 'hg6.eigenesIntervall';
+const WARM = 3.5;
+const CUSTOM_FIELDS = [   // Schlüssel, Bezeichnung, Schritt, Minimum, Maximum
+  ['fast', 'Tempo zügig', 0.5, 1, HARD_MAX], ['slow', 'Tempo locker', 0.5, 1, HARD_MAX],
+  ['fastMin', 'Dauer zügig', 1, 1, 10], ['slowMin', 'Dauer locker', 1, 1, 10], ['rounds', 'Runden', 1, 1, 20]];
+let custom = { fast: 5.5, slow: 4.0, fastMin: 2, slowMin: 1, rounds: 8 };
+let program = null;        // laufendes Programm
+let progName = null;       // Programmname für das aktuelle Training
+let picked = 'i21', pickerOpen = false;
+
+function loadCustom() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CUSTOM_KEY));
+    if (c) for (const [key, , , lo, hi] of CUSTOM_FIELDS) if (Number.isFinite(c[key]) && c[key] >= lo && c[key] <= hi) custom[key] = c[key];
+  } catch (e) { /* Standardwerte */ }
+}
+const rounds = (n, fast, fastS, slow, slowS) => [].concat(...[...Array(n)].map(() => [['Zügig', fast, fastS], ['Locker', slow, slowS]]));
+function programs() {
+  const c = custom;
+  return [
+    { id: 'i21', name: 'Intervall 2:1', info: '8 × 2 Min zügig, 1 Min locker',
+      phases: [['Aufwärmen', WARM, 180], ...rounds(8, 5.5, 120, 4.0, 60), ['Auslaufen', WARM, 180]] },
+    { id: 'pyr', name: 'Pyramide', info: 'Alle 3 Min schneller bis 6 km/h, dann zurück',
+      phases: [['Aufwärmen', WARM, 180], ['Steigern', 4.0, 180], ['Steigern', 4.5, 180], ['Steigern', 5.0, 180], ['Steigern', 5.5, 180],
+        ['Spitze', 6.0, 180], ['Senken', 5.5, 180], ['Senken', 5.0, 180], ['Senken', 4.5, 180], ['Auslaufen', WARM, 180]] },
+    { id: 'kurz', name: 'Kurz und knackig', info: '6 × 1 Min schnell, 1 Min locker',
+      phases: [['Aufwärmen', WARM, 120], ...rounds(6, 6.0, 60, 4.0, 60), ['Auslaufen', WARM, 60]] },
+    { id: 'eigen', name: 'Eigenes Intervall', info: c.rounds + ' × ' + c.fastMin + ' Min ' + fmt(c.fast) + ', ' + c.slowMin + ' Min ' + fmt(c.slow) + ' km/h',
+      phases: [['Aufwärmen', WARM, 180], ...rounds(c.rounds, c.fast, c.fastMin * 60, c.slow, c.slowMin * 60), ['Auslaufen', WARM, 180]] },
+  ].map(p => ({ ...p, phases: p.phases.map(([name, kmh, s]) => ({ name, kmh, s })), total: p.phases.reduce((a, x) => a + x[2], 0) }));
+}
+const clampKmh = v => Math.min(max, Math.max(min, v));
+
+function renderChoices() {
+  $('choices').replaceChildren(...programs().map(p => {
+    const b = el('button', undefined, 'choice');
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', p.id === picked);
+    b.append(el('strong', p.name), el('span', p.info + ', ' + Math.round(p.total / 60) + ' Min'));
+    b.onclick = () => { picked = p.id; renderChoices(); };
+    return b;
+  }));
+  $('custom').hidden = picked !== 'eigen';
+  $('custom').replaceChildren(...CUSTOM_FIELDS.map(([key, label, step, lo, hi]) => {
+    const row = el('div'), less = el('button', '−'), more = el('button', '+');
+    const out = el('output', key.endsWith('Min') ? custom[key] + ' Min' : key === 'rounds' ? String(custom[key]) : fmt(custom[key]) + ' km/h');
+    less.setAttribute('aria-label', label + ' weniger');
+    more.setAttribute('aria-label', label + ' mehr');
+    const set = dir => {
+      custom[key] = Math.round(Math.min(hi, Math.max(lo, custom[key] + dir * step)) * 10) / 10;
+      try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom)); } catch (e) { /* nur für diese Sitzung */ }
+      renderChoices();
+    };
+    less.onclick = () => set(-1);
+    more.onclick = () => set(1);
+    row.append(el('span', label), less, out, more);
+    return row;
+  }));
+}
+
+function layoutTrain() {
+  $('progPicker').hidden = !pickerOpen;
+  $('videoCard').hidden = pickerOpen || !videoMode;
+  $('gaugeCard').hidden = pickerOpen || videoMode;
+}
+function openPicker() {
+  pauseVideo();
+  exitFull();
+  pickerOpen = true;
+  if (program) picked = program.id;
+  renderChoices();
+  layoutTrain();
+  render();
+}
+function closePicker() {
+  pickerOpen = false;
+  layoutTrain();
+  render();
+}
+
+function startProgram(id) {
+  const def = programs().find(p => p.id === id);
+  if (!def) return;
+  unlockAudio();
+  program = { ...def, i: 0, t: 0, done: 0, applied: false, fresh: true, spoke: -1, beeped: '' };
+  progName = def.name;
+  closePicker();
+  log('Programm: ' + def.name);
+}
+function endProgram() {
+  if (!program) return;
+  program = null;
+  status(running() ? 'Programm beendet. Das Band läuft weiter.' : 'Programm beendet');
+  render();
+}
+function pauseProgram() { if (program) program.applied = false; }
+
+// Tempo der aktuellen Phase einstellen, sobald das Band läuft
+function applyPhase() {
+  const ph = program.phases[program.i];
+  if (program.fresh) say(program.name + '. ' + ph.name + ', ' + kmhSpeech(clampKmh(ph.kmh)) + '.');
+  if (setSpeed(ph.kmh)) { program.applied = true; program.fresh = false; }
+}
+
+// Läuft nur mit dem Band: Bei Stopp bleibt das Programm in seiner Phase stehen
+function progTick(dt) {
+  if (!program || !running()) return;
+  if (!program.applied) { applyPhase(); return; }
+  program.t += dt;
+  program.done += dt;
+  const ph = program.phases[program.i], next = program.phases[program.i + 1];
+  const left = ph.s - program.t;
+  if (next) {
+    if (left <= 6 && program.spoke !== program.i) { program.spoke = program.i; say('Gleich ' + next.name + ', ' + kmhSpeech(clampKmh(next.kmh)) + '.'); }
+    const n = Math.ceil(left);
+    if (n >= 1 && n <= 3 && program.beeped !== program.i + ':' + n) { program.beeped = program.i + ':' + n; beep('count'); }
+  }
+  if (left > 0) return;
+  if (!next) {
+    const name = program.name;
+    program = null;
+    beep('done');
+    say('Programm geschafft. Das Band läuft weiter.');
+    status('Programm „' + name + '“ geschafft. Das Band läuft weiter.');
+    return;
+  }
+  program.i++;
+  program.t = Math.min(-left, 1);
+  beep('change');
+  applyPhase();
+}
+
+function renderProgram() {
+  const p = program;
+  $('progBtn').setAttribute('aria-pressed', !!p || pickerOpen);
+  $('progCard').hidden = !p || pickerOpen;
+  $('viewTrain').classList.toggle('has-prog', !!p && !pickerOpen);
+  $('fsProg').hidden = !p;
+  if (!p) return;
+  const ph = p.phases[p.i], next = p.phases[p.i + 1];
+  const left = Math.max(0, ph.s - p.t);
+  if (p.fresh) {
+    $('progPhase').textContent = p.name;
+    $('progNext').textContent = 'Startet mit dem Band, zuerst ' + ph.name + ' ' + fmt(clampKmh(ph.kmh)) + ' km/h';
+  } else {
+    $('progPhase').textContent = ph.name + ' ' + fmt(clampKmh(ph.kmh)) + ' km/h';
+    $('progNext').textContent = !p.applied ? 'Pausiert, geht mit dem Band weiter' : next ? 'Danach ' + next.name + ' ' + fmt(clampKmh(next.kmh)) : 'Letzte Phase';
+  }
+  $('progLeft').textContent = clock(Math.ceil(left));
+  $('progCard').classList.toggle('soon', !!next && p.applied && left <= 3);
+  $('progBar').style.width = (100 * p.done / p.total).toFixed(1) + '%';
+  $('fsPhase').textContent = ph.name;
+  $('fsLeft').textContent = clock(Math.ceil(left));
 }
 
 // Zählt nur, solange das Band laut aktuellen Daten läuft
@@ -542,6 +969,9 @@ function tick() {
   wasMoving = true;
   lastMoveAt = now;
   if (now - lastSavedAt >= 5000) persist();
+  announce();
+  checkGoal();
+  progTick(dt);
 }
 
 const clock = s => {
@@ -631,8 +1061,8 @@ function pauseVideo() {
 function setMode(video) {
   if (!video) pauseVideo();
   videoMode = video;
-  $('videoCard').hidden = !video;
-  $('gaugeCard').hidden = video;
+  pickerOpen = false;
+  layoutTrain();
   $('viewTrain').classList.toggle('watching', video);
   $('modeVideo').setAttribute('aria-pressed', video);
   $('modeGauge').setAttribute('aria-pressed', !video);
@@ -799,6 +1229,10 @@ function render() {
   $('time').textContent = clock(sec);
   setDistance($('dist'), meters);
   $('steps').textContent = Math.round(steps).toLocaleString('de-DE');
+  const today = dayAmount(dayStart());
+  $('goalText').textContent = 'Heute ' + goalText(today);
+  $('goalBar').style.width = Math.min(100, 100 * today / goal.value).toFixed(1) + '%';
+  renderProgram();
   // Läuft das Band (oder der Countdown), bleibt die Ansicht mit STOPP stehen
   const lock = state === 'moving';
   $('edit').disabled = $('tabHistory').disabled = $('tabProfile').disabled = lock;
@@ -862,6 +1296,7 @@ function onMachineStatus(e) {
   const op = v.getUint8(0);
   if (op === 0x02 || op === 0x03) {           // gestoppt/pausiert bzw. Sicherheitsschlüssel
     epoch++; stopped = true; startedAt = 0; target = null; haltAt = Date.now();
+    pauseProgram();
   } else if (op === 0x04) {                   // gestartet
     stopped = false; haltAt = 0; startedAt = Date.now(); setTimeout(render, COUNTDOWN_MS + 100);
     readRange();                              // Modus kann sich geändert haben
@@ -885,6 +1320,7 @@ async function subscribe(service, uuid, handler) {
 function reset() {
   persist();
   epoch++;
+  pauseProgram();
   control = null; hasData = false; actual = null; target = null; stopped = false; startedAt = 0; lastSetAt = 0; haltAt = 0;
   render();
 }
@@ -1006,20 +1442,42 @@ async function start() {
 
 function stop() {
   stopped = true; startedAt = 0; target = null; haltAt = 0;
+  pauseProgram();
   render();
   send([0x08, 0x01], true);
 }
 
-function change(delta) {
-  if (!running()) return;
-  target = Math.round(Math.min(max, Math.max(min, current() + delta)) * 10) / 10;
+function setSpeed(kmh) {
+  if (!running()) return false;
+  target = Math.round(clampKmh(kmh) * 10) / 10;
   lastSetAt = Date.now();
   const raw = Math.round(target * 100);
   render();
   send([0x02, raw & 0xff, raw >> 8]);
+  return true;
 }
 
+function change(delta) { setSpeed(current() + delta); }
+
 $('connect').onclick = connect;
+$('progBtn').onclick = () => pickerOpen ? closePicker() : openPicker();
+$('progCancel').onclick = closePicker;
+$('progApply').onclick = () => startProgram(picked);
+$('progEnd').onclick = endProgram;
+$('goalEdit').onclick = () => { goalDraft = { ...goal }; drawGoalDraft(); $('goalEditor').hidden = !$('goalEditor').hidden; };
+$('goalMin').onclick = () => { if (goalDraft.type !== 'min') goalDraft = { type: 'min', value: 30 }; drawGoalDraft(); };
+$('goalSteps').onclick = () => { if (goalDraft.type !== 'steps') goalDraft = { type: 'steps', value: 5000 }; drawGoalDraft(); };
+$('goalMinus').onclick = () => adjustGoal(-1);
+$('goalPlus').onclick = () => adjustGoal(1);
+$('goalSave').onclick = saveGoal;
+for (const b of document.querySelectorAll('[data-voice]')) b.onclick = () => {
+  voice = b.dataset.voice;
+  try { localStorage.setItem(VOICE_KEY, voice); } catch (e) { /* nur für diese Sitzung */ }
+  syncAnnouncements();
+  showVoice();
+  if (voice !== 'aus') say(voice === '5min' ? 'Ansagen alle 5 Minuten.' : 'Ansagen jeden Kilometer.');
+};
+document.addEventListener('click', unlockAudio);
 $('exportBtn').onclick = exportTrainings;
 $('importBtn').onclick = () => $('importFile').click();
 $('importFile').onchange = e => {
@@ -1075,6 +1533,11 @@ try {
   const saved = Number(localStorage.getItem('hg6.height'));
   if (saved >= 100 && saved <= 230) heightCm = saved;
 } catch (e) { /* ohne Speicher: neu abfragen */ }
+try { const v = localStorage.getItem(VOICE_KEY); if (['aus', '5min', '1km'].includes(v)) voice = v; } catch (e) { /* Standard */ }
+loadGoal();
+loadCustom();
+showGoal();
+showVoice();
 showHeight();
 loadTrainings();
 resumeTraining();
