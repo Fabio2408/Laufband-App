@@ -2,6 +2,8 @@ package de.fabio.hg6puls;
 
 import android.Manifest;
 import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
@@ -23,10 +25,13 @@ import java.util.List;
 /** Ein Bildschirm: Puls, Zustand, Start/Stopp und darunter das Protokoll. */
 public class MainActivity extends Activity {
     static final String READ_HEART_RATE = "android.permission.health.READ_HEART_RATE";
+    // Ursprünglicher Bluetooth-Name dieser Uhr; eine andere App hatte ihn auf „CyferBLETX_303“ geändert
+    static final String ORIGINAL_NAME = "Galaxy Watch8 (3KAX)";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView bpmView, stateView, logView;
-    private Button button;
+    private Button button, renameButton;
+    private TextView nameView;
     private String hint = null;
 
     @Override
@@ -68,6 +73,26 @@ public class MainActivity extends Activity {
         all.setOrientation(LinearLayout.VERTICAL);
         all.setBackgroundColor(0xFF000000);
         all.addView(top);
+        nameView = text("", 11, 0xFF9AA4B2);
+        nameView.setPadding(pad, dp(8), pad, dp(4));
+        renameButton = new Button(this);
+        renameButton.setAllCaps(false);
+        renameButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        renameButton.setTextColor(0xFFFFFFFF);
+        renameButton.setText("Namen zurücksetzen");
+        GradientDrawable rb = new GradientDrawable();
+        rb.setCornerRadius(dp(20));
+        rb.setColor(0xFF2C3440);
+        renameButton.setBackground(rb);
+        renameButton.setOnClickListener(v -> resetName());
+        LinearLayout nameBox = new LinearLayout(this);
+        nameBox.setOrientation(LinearLayout.VERTICAL);
+        nameBox.setGravity(Gravity.CENTER);
+        nameBox.setPadding(0, 0, 0, dp(12));
+        nameBox.addView(nameView);
+        nameBox.addView(renameButton);
+        all.addView(nameBox);
+
         String version = "";
         try {
             version = " · Version " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -127,6 +152,39 @@ public class MainActivity extends Activity {
         bg.setColor(on ? 0xFFC62828 : 0xFF2E7D32);
         button.setBackground(bg);
         logView.setText(String.join("\n", PulseService.lines(30)));
+        String name = btName();
+        nameView.setText(name == null ? "" : "Bluetooth-Name: " + name);
+        renameButton.setVisibility(name != null && !ORIGINAL_NAME.equals(name) ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
+    private BluetoothAdapter adapter() {
+        BluetoothManager m = getSystemService(BluetoothManager.class);
+        return m == null ? null : m.getAdapter();
+    }
+
+    private String btName() {
+        try {
+            BluetoothAdapter a = adapter();
+            return a == null ? null : a.getName();
+        } catch (SecurityException e) {
+            return null;                        // ohne Bluetooth-Berechtigung nicht lesbar
+        }
+    }
+
+    // Bluetooth-Namen der Uhr auf den ursprünglichen Namen zurücksetzen
+    private void resetName() {
+        if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_CONNECT)) {
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 2);
+            return;
+        }
+        try {
+            BluetoothAdapter a = adapter();
+            boolean ok = a != null && a.setName(ORIGINAL_NAME);
+            PulseService.note(ok ? "Bluetooth-Name zurückgesetzt auf " + ORIGINAL_NAME : "Name ließ sich nicht ändern");
+        } catch (SecurityException e) {
+            PulseService.note("Name ändern nicht erlaubt: " + e.getMessage());
+        }
+        handler.postDelayed(this::show, 800);
     }
 
     private void toggle() {
@@ -176,6 +234,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == 2) {
+            if (granted(Manifest.permission.BLUETOOTH_CONNECT)) resetName();
+            return;
+        }
         boolean bt = Build.VERSION.SDK_INT < 31
                 || (granted(Manifest.permission.BLUETOOTH_ADVERTISE) && granted(Manifest.permission.BLUETOOTH_CONNECT));
         if (heartGranted() && bt) {

@@ -6,7 +6,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCharacteristic;
@@ -84,8 +83,6 @@ public class PulseService extends Service implements SensorEventListener {
     private BluetoothGattCharacteristic hrChar;
     private BluetoothLeAdvertiser advertiser;
     private boolean advertising = false, withName = true, receiverOn = false;
-    private long advertisedAt = 0;
-    private final Set<String> attached = new HashSet<>();   // Geräte, an deren Verbindung sich der Dienst angemeldet hat
     private String problem = null;
     private final Set<BluetoothDevice> connected = new HashSet<>();
     private final Set<BluetoothDevice> subscribed = new HashSet<>();
@@ -243,36 +240,6 @@ public class PulseService extends Service implements SensorEventListener {
         }
     }
 
-    /*
-     * Das Handy ist über Galaxy Wearable schon mit der Uhr verbunden und nutzt diese Verbindung auch für
-     * den Pulsdienst. Ein Dienst, der erst danach startet, bekommt die Anfragen darüber nur zugestellt,
-     * wenn er sich selbst an die Verbindung anmeldet.
-     */
-    private void attachExisting() {
-        BluetoothGattServer s = server;
-        if (s == null || bm == null) return;
-        try {
-            Set<BluetoothDevice> targets = new HashSet<>();
-            targets.addAll(bm.getConnectedDevices(BluetoothProfile.GATT));
-            targets.addAll(bm.getConnectedDevices(BluetoothProfile.GATT_SERVER));
-            BluetoothAdapter a = bm.getAdapter();
-            if (a != null) {
-                for (BluetoothDevice d : a.getBondedDevices()) {
-                    BluetoothClass c = d.getBluetoothClass();
-                    if (c != null && c.getMajorDeviceClass() == BluetoothClass.Device.Major.PHONE) targets.add(d);
-                }
-            }
-            if (targets.isEmpty() && attached.add("-")) note("Keine bestehende Verbindung gefunden");
-            for (BluetoothDevice d : targets) {
-                boolean ok = s.connect(d, false);
-                String who = d.getName() != null ? d.getName() : d.getAddress();
-                if (attached.add(d.getAddress())) note((ok ? "An Verbindung angemeldet: " : "Anmelden abgelehnt: ") + who);
-            }
-        } catch (RuntimeException e) {
-            note("Anmelden an Verbindung nicht möglich: " + e.getMessage());
-        }
-    }
-
     private void advertise() {
         if (advertiser == null || advertising) return;
         AdvertiseSettings settings = new AdvertiseSettings.Builder()
@@ -309,7 +276,6 @@ public class PulseService extends Service implements SensorEventListener {
         @Override
         public void onStartSuccess(AdvertiseSettings settingsInEffect) {
             advertising = true;
-            advertisedAt = SystemClock.elapsedRealtime();
             if (!seen) note("Sichtbar als Pulsgurt");
             seen = true;
         }
@@ -337,7 +303,6 @@ public class PulseService extends Service implements SensorEventListener {
         public void onServiceAdded(int status, BluetoothGattService service) {
             handler.post(() -> {
                 note(status == BluetoothGatt.GATT_SUCCESS ? "Pulsdienst bereit" : "Pulsdienst fehlgeschlagen (" + status + ")");
-                attachExisting();
                 advertise();
             });
         }
@@ -354,9 +319,7 @@ public class PulseService extends Service implements SensorEventListener {
                         subscribed.remove(device);
                     }
                     note("Getrennt (" + device.getAddress() + ", Status " + status + ")");
-                    attached.remove(device.getAddress());
                     restartAdvertising();
-                    handler.postDelayed(PulseService.this::attachExisting, 3000);
                 }
             });
         }
@@ -364,7 +327,6 @@ public class PulseService extends Service implements SensorEventListener {
         @Override
         public void onDescriptorWriteRequest(BluetoothDevice device, int requestId, BluetoothGattDescriptor descriptor,
                                              boolean preparedWrite, boolean responseNeeded, int offset, byte[] value) {
-            handler.post(() -> note("Schreibanfrage vom Handy"));
             if (CCCD.equals(descriptor.getUuid())) {
                 boolean on = value != null && value.length > 0 && (value[0] & 1) != 0;
                 synchronized (subscribed) {
@@ -452,7 +414,6 @@ public class PulseService extends Service implements SensorEventListener {
         hrChar = null;
         advertiser = null;
         advertising = false;
-        attached.clear();
         synchronized (subscribed) {
             connected.clear();
             subscribed.clear();
@@ -487,13 +448,6 @@ public class PulseService extends Service implements SensorEventListener {
                 sensors.unregisterListener(PulseService.this);
                 listen();
                 note("Pulssensor still, neu angemeldet");
-            }
-            int heard;
-            synchronized (subscribed) { heard = subscribed.size(); }
-            if (heard == 0 && advertiser != null && now - advertisedAt > 30000) {
-                advertisedAt = now;                    // alle 30 s neu sichtbar machen, solange niemand zuhört
-                restartAdvertising();
-                attachExisting();
             }
             boolean fresh = bpm > 0 && System.currentTimeMillis() - bpmAt < STALE_MS;
             if (!contact) send(0, false);             // Verbindung halten, Empfänger sieht „kein Kontakt“
