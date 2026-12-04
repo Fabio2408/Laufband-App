@@ -13,7 +13,8 @@ Erinnerungen als Benachrichtigung.
 
 Updates: einfach die neue APK über die alte installieren, die Aufgaben bleiben erhalten.
 Jede Änderung unter `todo-app/` baut über GitHub Actions automatisch eine neue Version
-(Workflow `.github/workflows/todo-apk.yml`).
+(Workflow `.github/workflows/todo-apk.yml`). Von Hand starten: GitHub → **Actions** →
+„Aufgaben-App (Android-APK)“ → **Run workflow** (geht, sobald der Workflow auf `main` liegt).
 
 ## Funktionen
 

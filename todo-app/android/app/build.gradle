@@ -33,6 +33,7 @@ android {
     signingConfigs {
         shared {
             storeFile rootProject.file('keystore/aufgaben.jks')
+            storeType 'pkcs12'
             storePassword 'aufgaben'
             keyAlias 'aufgaben'
             keyPassword 'aufgaben'
