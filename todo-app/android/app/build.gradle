@@ -1,0 +1,68 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Versionsnummer = Anzahl der Commits, damit jede neue Version als Update installiert werden kann
+def versionCodeFromGit() {
+    def env = System.getenv('VERSION_CODE')
+    if (env) return env.toInteger()
+    try {
+        def proc = ['git', 'rev-list', '--count', 'HEAD'].execute(null, rootDir)
+        proc.waitFor()
+        return proc.text.trim().toInteger()
+    } catch (ignored) {
+        return 1
+    }
+}
+def appVersionCode = versionCodeFromGit()
+
+android {
+    namespace 'de.todo.aufgaben'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'de.todo.aufgaben'
+        minSdk 26
+        targetSdk 34
+        versionCode appVersionCode
+        versionName "1.0.${appVersionCode}"
+    }
+
+    // Fester Schlüssel im Repository: jede neue Version lässt sich über die alte installieren,
+    // ohne dass die App (und damit die Aufgaben) vorher gelöscht werden muss.
+    signingConfigs {
+        shared {
+            storeFile rootProject.file('keystore/aufgaben.jks')
+            storePassword 'aufgaben'
+            keyAlias 'aufgaben'
+            keyPassword 'aufgaben'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.shared
+        }
+        debug {
+            signingConfig signingConfigs.shared
+        }
+    }
+
+    // Die Oberfläche (HTML/CSS/JS) liegt in todo-app/web und wird direkt eingebunden
+    sourceSets {
+        main {
+            assets.srcDir '../../web'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
