@@ -45,6 +45,21 @@
   #hrBtn svg { width: 14px; height: 14px; fill: #6b707b; }
   #hrBtn.on { color: var(--text); font-weight: 700; }
   #hrBtn.on svg { fill: #ff4b5c; }
+  #muteBtn { width: 34px; height: 30px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); background: rgba(255,255,255,.05); }
+  #muteBtn svg { width: 18px; height: 18px; fill: var(--muted); }
+  #muteBtn .wave { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
+  #muteBtn[aria-pressed="true"] { border-color: var(--warn); }
+  #muteBtn[aria-pressed="true"] svg { fill: var(--warn); }
+  #muteBtn[aria-pressed="true"] .wave { stroke: var(--warn); }
+  .prog.up { box-shadow: inset 0 0 0 2px var(--green); }
+  .prog.down { box-shadow: inset 0 0 0 2px var(--warn); }
+  .prog.up #progNext { color: var(--green); }
+  .prog.down #progNext { color: var(--warn); }
+  #fsProg.up dd { color: var(--green); }
+  #fsProg.down dd { color: var(--warn); }
+  .agestep { display: flex; gap: 8px; }
+  .agestep button { width: 44px; height: 44px; padding: 0; font-size: 1.3rem; font-weight: 400; background: #2c2e35; }
+  #hrStats { margin: 8px 0 0; }
   .hrcard { margin-bottom: 14px; }
   .hrcard p { margin: 6px 0 0; font-size: .8rem; }
   .chip { display: flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 500; color: var(--muted); border: 1px solid var(--line); background: rgba(255,255,255,.05); border-radius: 99px; padding: 6px 12px; }
@@ -147,6 +162,7 @@
   .custom div { display: grid; grid-template-columns: 1fr 44px 82px 44px; align-items: center; gap: 6px; font-size: .9rem; }
   .custom button, .stepline button { padding: 0; font-weight: 400; background: #2c2e35; }
   .custom button { width: 44px; height: 44px; font-size: 1.3rem; }
+  .custom button.wide { width: auto; height: auto; padding: 12px 20px; font-size: 1rem; font-weight: 700; background: var(--pill); }
   .custom output { text-align: center; font-weight: 700; }
 
   /* Verlauf: Heute und Wochenbalken */
@@ -265,6 +281,7 @@
 <header class="top">
   <h1>HG6</h1>
   <div class="chips">
+    <button id="muteBtn" aria-label="Töne und Ansagen aus" aria-pressed="false"><svg id="soundOn" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><svg id="soundOff" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 9l6 6M22 9l-6 6"/></svg></button>
     <button id="hrBtn" aria-label="Puls" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.4-4.5-9.4-9.1C1.2 8.6 3.3 5 6.8 5c2 0 3.4 1.1 4.2 2.4h2C13.8 6.1 15.2 5 17.2 5c3.5 0 5.6 3.6 4.2 6.9C19.4 16.5 12 21 12 21z"/></svg><span id="hrText">Puls</span></button>
     <span id="chip" class="chip">Getrennt</span>
   </div>
@@ -408,6 +425,10 @@
       <div><div class="muted">Körpergröße</div><strong id="heightValue"></strong></div>
       <button id="edit">Ändern</button>
     </div>
+    <div class="card setting age">
+      <div><div class="muted">Alter, für den Pulsvorschlag</div><strong id="ageValue">nicht angegeben</strong><div id="ageHint" class="muted"></div></div>
+      <div class="agestep"><button id="ageMinus" aria-label="Jünger">−</button><button id="agePlus" aria-label="Älter">+</button></div>
+    </div>
     <div class="card goalset">
       <div class="setting">
         <div><div class="muted">Tagesziel</div><strong id="goalValue"></strong></div>
@@ -431,7 +452,8 @@
     <div class="card hrcard">
       <h3>Puls</h3>
       <p class="muted">Ein Brustgurt mit Bluetooth lässt sich direkt verbinden. Die Galaxy Watch sendet ihren Puls nur mit einer Zusatz-App auf der Uhr, z. B. „Heart for Bluetooth“ aus dem Play Store der Uhr: dort starten, dann hier verbinden.</p>
-      <div class="row"><button id="hrConnect">Puls verbinden</button></div>
+      <div class="row"><button id="hrConnect">Puls verbinden</button><button id="hrCopy">Protokoll kopieren</button></div>
+      <p id="hrStats" class="muted" hidden></p>
     </div>
     <div class="card backup">
       <h3>Datensicherung</h3>
@@ -710,80 +732,214 @@ function renderHistory() {
 
 // ---------- Puls: Brustgurt oder Uhr mit Puls-Sender (Bluetooth-Standard 0x180D) ----------
 const HR_SERVICE = 0x180d, HR_MEASURE = 0x2a37, HR_KEY = 'hg6.puls';
+// Neuverbindung ohne erneute Auswahl: geht, solange die App offen bleibt und der Sender seine Adresse behält
+const HR_RETRY = [2, 5, 10, 20, 30];     // s bis zum nächsten Versuch, danach alle 30 s
+const HRW = { gap: 5, silent: 20, giveUp: 15 * 60, timeout: 20 };   // s
 let hrDevice = null, hrChar = null, hrBusy = false, hrKnown = false;
+let hrRetryTimer = null, hrTries = 0, hrLostAt = 0, hrConnectedAt = 0, hrPacketAt = 0;
+let hrGapOpen = false, hrGapStart = 0, hrBadStreak = 0, hrReason = '';
+const hrStats = { drops: 0, back: 0, gaps: 0, longest: 0 };
+const hrLines = [];                      // eigenes Puls-Protokoll zum Prüfen von Abbrüchen
 let bpm = null, bpmAt = 0;
+let bpmLog = [];                         // Pulswerte der letzten Minute
+function bpmAverage(from, to) {
+  const s = bpmLog.filter(x => x.t >= from && x.t <= to);
+  return s.length ? s.reduce((a, x) => a + x.v, 0) / s.length : null;
+}
 let hrSum = 0, hrTime = 0, hrMax = 0;    // Puls des aktuellen Trainings, nur während das Band läuft
 const bpmFresh = () => hrChar !== null && bpm !== null && Date.now() - bpmAt < 5000;
+const span = ms => ms < 120000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 60000) + ' min';
+
+function hrLog(msg) {
+  log('Puls: ' + msg);
+  hrLines.push(new Date().toLocaleTimeString('de-DE') + ' ' + msg);
+  if (hrLines.length > 400) hrLines.shift();
+}
 
 function onHeartRate(e) {
+  const now = Date.now();
+  hrPacketAt = now;
+  if (hrGapOpen) {
+    hrGapOpen = false;
+    hrStats.longest = Math.max(hrStats.longest, now - hrGapStart);
+    hrLog('Werte wieder da nach ' + span(now - hrGapStart) + ' Pause');
+  }
   const v = e.target.value;
   if (v.byteLength < 2) return;
   const value = v.getUint8(0) & 1 ? v.getUint16(1, true) : v.getUint8(1);
-  if (value < 25 || value > 240) return;               // 0 heißt meist: kein Hautkontakt
-  if (bpm === null) log('Puls: erster Wert ' + value);
+  if (value < 25 || value > 240) {                     // 0 heißt meist: kein Hautkontakt
+    if (hrBadStreak++ === 0) hrLog('ungültiger Wert ' + value + ' (oft: kein Hautkontakt)');
+    return;
+  }
+  if (hrBadStreak > 1) hrLog(hrBadStreak + ' ungültige Werte hintereinander');
+  hrBadStreak = 0;
+  if (bpm === null) hrLog('erster Wert ' + value);
   bpm = value;
-  bpmAt = Date.now();
+  bpmAt = now;
+  bpmLog.push({ t: bpmAt, v: value });
+  while (bpmLog.length && bpmLog[0].t < bpmAt - 60000) bpmLog.shift();
   render();
 }
 
+// Verbinden und Werte abonnieren; bricht nach HRW.timeout ab, falls Android nicht antwortet
+async function openHr(d) {
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('keine Antwort nach ' + HRW.timeout + ' s')), HRW.timeout * 1000); });
+  try {
+    await Promise.race([timeout, (async () => {
+      const service = await (await d.gatt.connect()).getPrimaryService(HR_SERVICE);
+      const c = await service.getCharacteristic(HR_MEASURE);
+      c.removeEventListener('characteristicvaluechanged', onHeartRate);   // keine doppelten Werte nach Neuverbindung
+      c.addEventListener('characteristicvaluechanged', onHeartRate);
+      await c.startNotifications();
+      hrChar = c;
+    })()]);
+  } finally {
+    clearTimeout(timer);
+  }
+  hrConnectedAt = hrPacketAt = Date.now();
+  hrLostAt = 0; hrGapOpen = false; hrBadStreak = 0;
+}
+
 function dropHr() {
+  clearTimeout(hrRetryTimer);
+  hrRetryTimer = null;
   if (hrDevice) {
     hrDevice.removeEventListener('gattserverdisconnected', onHrDisconnect);
     if (hrDevice.gatt.connected) hrDevice.gatt.disconnect();
   }
-  hrDevice = null; hrChar = null; bpm = null;
+  hrDevice = null; hrChar = null; bpm = null; hrLostAt = 0; hrGapOpen = false;
 }
 
 function onHrDisconnect() {
-  hrChar = null; bpm = null;
-  log('Puls getrennt');
-  status('Puls getrennt. Zum Neuverbinden oben auf das Herz tippen.');
+  if (!hrChar && hrLostAt) return;                     // wird schon behandelt
+  const now = Date.now();
+  hrStats.drops++;
+  hrLog('Verbindung getrennt' + (hrReason ? ' (' + hrReason + ')' : '') + ' nach ' + span(now - hrConnectedAt)
+    + ' Verbindung, letzter Wert vor ' + span(now - (bpmAt > hrConnectedAt ? bpmAt : hrConnectedAt)));
+  hrReason = '';
+  hrChar = null; bpm = null; hrGapOpen = false;
+  hrLostAt = now; hrTries = 0;
+  status('Puls getrennt, verbinde neu …');
+  scheduleHrRetry();
   render();
+}
+
+function scheduleHrRetry() {
+  clearTimeout(hrRetryTimer);
+  hrRetryTimer = null;
+  if (!hrDevice || hrChar) return;
+  if (Date.now() - hrLostAt > HRW.giveUp * 1000) {
+    hrLog('Neuverbindung aufgegeben nach ' + span(Date.now() - hrLostAt));
+    status('Puls nicht wieder verbunden. Oben auf das Herz tippen, um neu zu koppeln.', true);
+    return;
+  }
+  hrRetryTimer = setTimeout(retryHr, HR_RETRY[Math.min(hrTries, HR_RETRY.length - 1)] * 1000);
+}
+
+async function retryHr() {
+  hrRetryTimer = null;
+  if (!hrDevice || hrChar || hrBusy) return;
+  hrTries++;
+  hrBusy = true;
+  render();
+  let ok = false;
+  const lostAt = hrLostAt;
+  try {
+    await openHr(hrDevice);
+    ok = true;
+    hrStats.back++;
+    hrLog('wieder verbunden nach ' + span(Date.now() - lostAt) + ' (Versuch ' + hrTries + ')');
+    status('Puls wieder verbunden');
+  } catch (e) {
+    hrLog('Versuch ' + hrTries + ' fehlgeschlagen: ' + e.message);
+  } finally {
+    hrBusy = false;
+    if (!ok) scheduleHrRetry();
+    render();
+  }
+}
+
+// Wachhund: Pausen ohne Werte protokollieren, nach längerer Stille neu verbinden
+function hrWatch() {
+  if (!hrChar || hrBusy) return;
+  const quiet = Date.now() - hrPacketAt;
+  if (quiet > HRW.gap * 1000 && !hrGapOpen) {
+    hrGapOpen = true;
+    hrGapStart = hrPacketAt;
+    hrStats.gaps++;
+    hrLog('seit ' + HRW.gap + ' s keine Werte, Verbindung besteht noch');
+  }
+  if (quiet > HRW.silent * 1000) {
+    hrLog(HRW.silent + ' s keine Werte: verbinde neu');
+    hrStats.longest = Math.max(hrStats.longest, quiet);
+    hrReason = 'Stille';
+    const d = hrDevice;
+    if (d.gatt.connected) d.gatt.disconnect();
+    if (hrChar) onHrDisconnect();                        // falls Chrome kein Ereignis schickt
+  }
 }
 
 async function connectHr() {
   if (hrBusy) return;
   if (!navigator.bluetooth) { status('Kein Web Bluetooth. Bitte in Chrome auf Android öffnen.'); return; }
+  let d;
+  try {
+    d = await navigator.bluetooth.requestDevice({ filters: [{ services: [HR_SERVICE] }] });
+  } catch (e) {
+    if (e.name === 'NotFoundError') hrLog('Auswahl abgebrochen');       // eine laufende Neuverbindung geht weiter
+    else status('Puls nicht verbunden: ' + e.message, true);
+    return;
+  }
   hrBusy = true; render();
   try {
-    const d = await navigator.bluetooth.requestDevice({ filters: [{ services: [HR_SERVICE] }] });
     dropHr();
     hrDevice = d;
     d.addEventListener('gattserverdisconnected', onHrDisconnect);
     for (let attempt = 1; ; attempt++) {
-      try {
-        const service = await (await d.gatt.connect()).getPrimaryService(HR_SERVICE);
-        const c = await service.getCharacteristic(HR_MEASURE);
-        c.addEventListener('characteristicvaluechanged', onHeartRate);
-        await c.startNotifications();
-        hrChar = c;
-        break;
-      } catch (e) {
+      try { await openHr(d); break; }
+      catch (e) {
         if (attempt === 3) throw e;
-        log('Puls: Versuch ' + attempt + ' fehlgeschlagen: ' + e.message);
+        hrLog('Versuch ' + attempt + ' fehlgeschlagen: ' + e.message);
         await new Promise(r => setTimeout(r, 1000));
       }
     }
     hrKnown = true;
     try { localStorage.setItem(HR_KEY, '1'); } catch (e) { /* ohne Speicher */ }
-    log('Puls verbunden mit ' + (d.name || 'unbenanntem Gerät'));
+    hrLog('verbunden mit ' + (d.name || 'unbenanntem Gerät'));
     status('Puls verbunden' + (d.name ? ': ' + d.name : ''));
   } catch (e) {
-    if (e.name === 'NotFoundError') log('Puls: Auswahl abgebrochen');   // auch wenn kein Gerät gefunden wurde
-    else status('Puls nicht verbunden: ' + e.message, true);
+    status('Puls nicht verbunden: ' + e.message, true);
     dropHr();
   } finally {
     hrBusy = false;
+    if (pickerOpen) renderChoices();
     render();
   }
+}
+
+function hrSummary() {
+  if (!hrStats.drops && !hrStats.gaps) return '';
+  return hrStats.drops + (hrStats.drops === 1 ? ' Abbruch' : ' Abbrüche') + ', davon ' + hrStats.back + ' automatisch wieder verbunden. '
+    + hrStats.gaps + (hrStats.gaps === 1 ? ' Pause' : ' Pausen') + ' ohne Werte' + (hrStats.longest ? ', längste ' + span(hrStats.longest) : '') + '.';
+}
+
+async function copyHrLog() {
+  const text = ['HG6 Puls-Protokoll vom ' + new Date().toLocaleString('de-DE'),
+    'Gerät: ' + (hrDevice ? hrDevice.name || 'unbenannt' : 'nicht verbunden'),
+    hrSummary() || 'Keine Abbrüche oder Pausen.', '', ...hrLines].join('\n');
+  try { await navigator.clipboard.writeText(text); status('Puls-Protokoll kopiert'); }
+  catch (e) { status('Kopieren nicht möglich, bitte Screenshot machen'); }
 }
 
 function renderHr() {
   const on = hrChar !== null, fresh = bpmFresh();
   $('hrBtn').hidden = !(hrKnown || on);
   $('hrBtn').classList.toggle('on', on && fresh);
-  $('hrText').textContent = hrBusy ? '…' : on ? (fresh ? String(bpm) : '–') : 'Puls';
-  $('hrConnect').textContent = on ? 'Puls trennen' : hrBusy ? 'Verbinde …' : 'Puls verbinden';
+  $('hrText').textContent = hrBusy || (hrDevice && !on) ? '…' : on ? (fresh ? String(bpm) : '–') : 'Puls';
+  $('hrStats').textContent = hrSummary();
+  $('hrStats').hidden = !hrSummary();
+  $('hrConnect').textContent = on ? 'Puls trennen' : hrDevice ? 'Neuverbindung abbrechen' : hrBusy ? 'Verbinde …' : 'Puls verbinden';
   $('hrConnect').disabled = hrBusy;
   $('fsHr').hidden = !on;
   $('fsBpm').textContent = fresh ? String(bpm) : '–';
@@ -884,6 +1040,8 @@ const VOICE_KEY = 'hg6.ansagen';
 let voice = '5min';                 // aus | 5min | 1km
 let annSlot = 0, annKm = 0;         // zuletzt angesagte 5-Minuten-Marke bzw. Kilometer
 let audio = null;
+const MUTE_KEY = 'hg6.stumm';
+let muted = false;               // z. B. im Meeting: keine Töne, keine Stimme
 
 // Töne brauchen einmal einen Tipp des Nutzers, bevor der Browser sie erlaubt
 function unlockAudio() {
@@ -893,7 +1051,7 @@ function unlockAudio() {
   } catch (e) { /* ohne Töne */ }
 }
 function beep(kind) {
-  if (!audio) return;
+  if (!audio || muted) return;
   const [freq, dur] = { count: [880, 0.12], change: [1320, 0.35], done: [660, 0.6] }[kind];
   try {
     const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
@@ -908,7 +1066,7 @@ function beep(kind) {
 }
 function say(text) {
   log('Ansage: ' + text);
-  if (voice === 'aus' || !('speechSynthesis' in window)) return;
+  if (muted || voice === 'aus' || !('speechSynthesis' in window)) return;
   try {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'de-DE';
@@ -930,6 +1088,19 @@ function announce() {
   if (slot > annSlot && voice === '5min') say(Math.floor(sec / 60) + ' Minuten. ' + distSpeech(meters) + '. ' + kmhSpeech(actual) + '.' + pulse + goalSpeech());
   if (km > annKm && voice === '1km') say(km + ' Kilometer. ' + Math.floor(sec / 60) + ' Minuten. ' + kmhSpeech(actual) + '.' + pulse + goalSpeech());
   annSlot = slot; annKm = km;
+}
+function setMuted(on) {
+  muted = on;
+  try { localStorage.setItem(MUTE_KEY, on ? '1' : '0'); } catch (e) { /* nur für diese Sitzung */ }
+  if (on && 'speechSynthesis' in window) speechSynthesis.cancel();
+  status(on ? 'Töne und Ansagen aus' : 'Töne und Ansagen an');
+  render();
+}
+function renderMute() {
+  $('muteBtn').setAttribute('aria-pressed', muted);
+  $('muteBtn').setAttribute('aria-label', muted ? 'Töne und Ansagen an' : 'Töne und Ansagen aus');
+  $('soundOn').hidden = muted;
+  $('soundOff').hidden = !muted;
 }
 function showVoice() {
   for (const b of document.querySelectorAll('[data-voice]')) b.setAttribute('aria-pressed', b.dataset.voice === voice);
@@ -996,6 +1167,42 @@ function countdownTick() {
 
 // ---------- Programme ----------
 const CUSTOM_KEY = 'hg6.eigenesIntervall';
+const ZONE_KEY = 'hg6.pulszone';
+const ZONE_FIELDS = [   // Schlüssel, Bezeichnung, Schritt, Minimum, Maximum
+  ['lo', 'Puls von', 1, 80, 185], ['hi', 'Puls bis', 1, 85, 190], ['dur', 'Dauer', 5, 10, 90], ['cap', 'Höchsttempo', 0.5, 2, HARD_MAX]];
+let zoneCfg = { lo: 120, hi: 130, dur: 30, cap: 6 };
+const AGE_KEY = 'hg6.alter';
+let age = null;
+const hrMaxGuess = () => 220 - age;                      // Faustformel, nur grob
+function zoneSuggestion() {
+  if (!age) return null;
+  const top = hrMaxGuess();
+  let lo = Math.round(0.6 * top), hi = Math.round(0.7 * top);
+  lo = Math.min(185, Math.max(80, lo));
+  hi = Math.min(190, Math.max(lo + 5, hi));
+  return { lo, hi, top };
+}
+function showAge() {
+  $('ageValue').textContent = age ? age + ' Jahre' : 'nicht angegeben';
+  $('ageHint').textContent = age ? 'Maximalpuls grob ' + hrMaxGuess() : '';
+}
+function changeAge(dir) {
+  age = age ? Math.min(90, Math.max(15, age + dir)) : 40;
+  try { localStorage.setItem(AGE_KEY, age); } catch (e) { /* nur für diese Sitzung */ }
+  showAge();
+}
+// Regelung: Der Puls braucht nach einem Tempowechsel bis zu etwa 3 Minuten, bis er sich einpendelt.
+// Darum schneller nur selten und mit Ankündigung, langsamer früher und ohne Wartezeit.
+const HRZ = {
+  window: 15000,    // Mittelwert über 15 s, damit Ausreißer nicht steuern
+  upWait: 90,       // s seit dem letzten Wechsel, bevor es schneller wird
+  downWait: 45,     // s seit dem letzten Wechsel, bevor es langsamer wird
+  urgentWait: 20,   // s bis zur Senkung, wenn der Puls deutlich zu hoch ist
+  urgentBpm: 10,    // „deutlich“ = so viele Schläge über der Obergrenze
+  trend: 3,         // Schläge pro 30 s, ab denen der Puls als steigend oder fallend gilt
+  floor: 2.0,       // langsamer regelt die Pulszone nicht
+  lastUp: 30,       // so kurz vor dem Auslaufen nicht mehr schneller
+};
 const WARM = 3.5;
 const CUSTOM_FIELDS = [   // Schlüssel, Bezeichnung, Schritt, Minimum, Maximum
   ['fast', 'Tempo zügig', 0.5, 1, HARD_MAX], ['slow', 'Tempo locker', 0.5, 1, HARD_MAX],
@@ -1009,6 +1216,11 @@ function loadCustom() {
   try {
     const c = JSON.parse(localStorage.getItem(CUSTOM_KEY));
     if (c) for (const [key, , , lo, hi] of CUSTOM_FIELDS) if (Number.isFinite(c[key]) && c[key] >= lo && c[key] <= hi) custom[key] = c[key];
+  } catch (e) { /* Standardwerte */ }
+  try {
+    const z = JSON.parse(localStorage.getItem(ZONE_KEY));
+    if (z) for (const [key, , , lo, hi] of ZONE_FIELDS) if (Number.isFinite(z[key]) && z[key] >= lo && z[key] <= hi) zoneCfg[key] = z[key];
+    if (zoneCfg.hi < zoneCfg.lo + 5) zoneCfg.hi = zoneCfg.lo + 5;
   } catch (e) { /* Standardwerte */ }
 }
 const rounds = (n, fast, fastS, slow, slowS) => [].concat(...[...Array(n)].map(() => [['Zügig', fast, fastS], ['Locker', slow, slowS]]));
@@ -1024,9 +1236,23 @@ function programs() {
       phases: [['Aufwärmen', WARM, 120], ...rounds(6, 6.0, 60, 4.0, 60), ['Auslaufen', WARM, 60]] },
     { id: 'eigen', name: 'Eigenes Intervall', info: c.rounds + ' × ' + c.fastMin + ' Min ' + fmt(c.fast) + ', ' + c.slowMin + ' Min ' + fmt(c.slow) + ' km/h',
       phases: [['Aufwärmen', WARM, 180], ...rounds(c.rounds, c.fast, c.fastMin * 60, c.slow, c.slowMin * 60), ['Auslaufen', WARM, 180]] },
+    { id: 'zone', name: 'Pulszone ' + zoneCfg.lo + '–' + zoneCfg.hi, info: 'Tempo regelt sich nach deinem Puls, bis ' + fmt(zoneCfg.cap) + ' km/h',
+      phases: [['Einlaufen', WARM, 120], ['Pulszone', null, zoneCfg.dur * 60 - 300], ['Auslaufen', WARM, 180]] },
   ].map(p => ({ ...p, phases: p.phases.map(([name, kmh, s]) => ({ name, kmh, s })), total: p.phases.reduce((a, x) => a + x[2], 0) }));
 }
 const clampKmh = v => Math.min(max, Math.max(min, v));
+
+// Einstellungen von „Eigenes Intervall“ und „Pulszone“
+const FIELD_SETS = {
+  eigen: { values: () => custom, fields: CUSTOM_FIELDS, key: CUSTOM_KEY },
+  zone: { values: () => zoneCfg, fields: ZONE_FIELDS, key: ZONE_KEY },
+};
+function fieldText(key, v) {
+  if (key === 'lo' || key === 'hi') return v + ' /min';
+  if (key === 'rounds') return String(v);
+  if (key.endsWith('Min') || key === 'dur') return v + ' Min';
+  return fmt(v) + ' km/h';
+}
 
 function renderChoices() {
   $('choices').replaceChildren(...programs().map(p => {
@@ -1037,22 +1263,52 @@ function renderChoices() {
     b.onclick = () => { picked = p.id; renderChoices(); };
     return b;
   }));
-  $('custom').hidden = picked !== 'eigen';
-  $('custom').replaceChildren(...CUSTOM_FIELDS.map(([key, label, step, lo, hi]) => {
+  const set = FIELD_SETS[picked];
+  $('custom').hidden = !set;
+  const needsPulse = picked === 'zone' && !hrChar;
+  $('progApply').disabled = needsPulse;
+  if (!set) { $('custom').replaceChildren(); return; }
+  const values = set.values();
+  const rows = set.fields.map(([key, label, step, lo, hi]) => {
     const row = el('div'), less = el('button', '−'), more = el('button', '+');
-    const out = el('output', key.endsWith('Min') ? custom[key] + ' Min' : key === 'rounds' ? String(custom[key]) : fmt(custom[key]) + ' km/h');
     less.setAttribute('aria-label', label + ' weniger');
     more.setAttribute('aria-label', label + ' mehr');
-    const set = dir => {
-      custom[key] = Math.round(Math.min(hi, Math.max(lo, custom[key] + dir * step)) * 10) / 10;
-      try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom)); } catch (e) { /* nur für diese Sitzung */ }
+    const change = dir => {
+      values[key] = Math.round(Math.min(hi, Math.max(lo, values[key] + dir * step)) * 10) / 10;
+      if (set === FIELD_SETS.zone) {                    // Bereich mindestens 5 Schläge breit
+        if (key === 'lo' && values.hi < values.lo + 5) values.hi = values.lo + 5;
+        if (key === 'hi' && values.lo > values.hi - 5) values.lo = values.hi - 5;
+      }
+      try { localStorage.setItem(set.key, JSON.stringify(values)); } catch (e) { /* nur für diese Sitzung */ }
       renderChoices();
     };
-    less.onclick = () => set(-1);
-    more.onclick = () => set(1);
-    row.append(el('span', label), less, out, more);
+    less.onclick = () => change(-1);
+    more.onclick = () => change(1);
+    row.append(el('span', label), less, el('output', fieldText(key, values[key])), more);
     return row;
-  }));
+  });
+  if (picked === 'zone') {
+    const s = zoneSuggestion();
+    if (!s) rows.unshift(el('p', 'Tipp: Mit deinem Alter im Profil schlägt die App einen Bereich vor.', 'muted tip'));
+    else {
+      rows.unshift(el('p', 'Vorschlag für ' + age + ' Jahre: ' + s.lo + '–' + s.hi + ' /min, also 60–70 % von grob ' + s.top + ' (220 minus Alter).', 'muted tip'));
+      if (s.lo !== zoneCfg.lo || s.hi !== zoneCfg.hi) {
+        const take = el('button', 'Vorschlag übernehmen', 'wide');
+        take.onclick = () => {
+          zoneCfg.lo = s.lo; zoneCfg.hi = s.hi;
+          try { localStorage.setItem(ZONE_KEY, JSON.stringify(zoneCfg)); } catch (e) { /* nur für diese Sitzung */ }
+          renderChoices();
+        };
+        rows.splice(1, 0, take);
+      }
+    }
+  }
+  if (needsPulse) {
+    const hint = el('p', 'Für die Pulszone zuerst den Puls verbinden.', 'muted tip'), link = el('button', 'Puls verbinden', 'wide');
+    link.onclick = connectHr;
+    rows.unshift(hint, link);
+  }
+  $('custom').replaceChildren(...rows);
 }
 
 function layoutTrain() {
@@ -1080,6 +1336,8 @@ function startProgram(id) {
   if (!def) return;
   unlockAudio();
   program = { ...def, i: 0, t: 0, done: 0, applied: false, fresh: true, spoke: -1, beeped: '' };
+  if (id === 'zone') program.ctl = { lo: zoneCfg.lo, hi: zoneCfg.hi, cap: Math.min(zoneCfg.cap, HARD_MAX), kmh: WARM, since: 0,
+    upAt: 0, beeped: 0, inZone: 0, total: 0, lost: false, capSaid: false, floorSaid: false, state: '' };
   progName = def.name;
   closePicker();
   log('Programm: ' + def.name);
@@ -1090,13 +1348,91 @@ function endProgram() {
   status(running() ? 'Programm beendet. Das Band läuft weiter.' : 'Programm beendet');
   render();
 }
-function pauseProgram() { if (program) program.applied = false; }
+function pauseProgram() {
+  if (!program) return;
+  program.applied = false;
+  if (program.ctl) program.ctl.upAt = 0;
+}
 
 // Tempo der aktuellen Phase einstellen, sobald das Band läuft
+const phaseKmh = ph => ph.kmh !== null ? clampKmh(ph.kmh) : clampKmh(program.ctl.kmh);
+const phaseSpeech = ph => ph.kmh !== null ? ph.name + ', ' + kmhSpeech(clampKmh(ph.kmh)) : ph.name;
+
+function flashChange(from, to) {
+  if (from === null || to === from) return;
+  program.flash = { dir: to > from ? 'up' : 'down', kmh: to, until: Date.now() + 5000 };
+}
+
 function applyPhase() {
   const ph = program.phases[program.i];
-  if (program.fresh) say(program.name + '. ' + ph.name + ', ' + kmhSpeech(clampKmh(ph.kmh)) + '.');
-  if (setSpeed(ph.kmh)) { program.applied = true; program.fresh = false; }
+  const from = program.fresh ? null : target;
+  if (program.fresh) say(program.name + '. ' + phaseSpeech(ph) + '.');
+  if (setSpeed(phaseKmh(ph))) { program.applied = true; program.fresh = false; flashChange(from, target); }
+}
+
+// Pulszone: hält den Puls im Zielbereich, indem das Tempo in 0,5-km/h-Schritten nachgeführt wird
+function zoneControl(dt, left) {
+  const c = program.ctl, now = Date.now();
+  c.since += dt;
+  const avg = bpmFresh() ? bpmAverage(now - HRZ.window, now) : null;
+  if (avg === null) {
+    c.upAt = 0;
+    c.state = 'lost';
+    if (!c.lost) {
+      c.lost = true;
+      say('Kein Puls. Das Tempo bleibt.');
+      status('Kein Puls: Die Pulszone hält das Tempo, bis wieder Werte kommen.');
+    }
+    return;
+  }
+  if (c.lost) { c.lost = false; log('Pulszone: Puls wieder da'); }
+  c.total += dt;
+  if (avg >= c.lo && avg <= c.hi) c.inZone += dt;
+  progName = program.name + (c.total >= 60 ? ', ' + Math.round(100 * c.inZone / c.total) + ' % im Bereich' : '');
+  const recent = bpmAverage(now - 10000, now), before = bpmAverage(now - 40000, now - 25000);
+  const trend = recent !== null && before !== null ? recent - before : 0;
+  const floor = Math.max(min, HRZ.floor);
+  c.state = avg > c.hi ? 'high' : avg < c.lo ? 'low' : 'in';
+
+  if (c.upAt) {                                          // angekündigte Erhöhung läuft
+    if (avg >= c.lo) { c.upAt = 0; return; }
+    const n = Math.ceil((c.upAt - now) / 1000);
+    if (n >= 1 && n <= 3 && c.beeped !== n) { c.beeped = n; beep('count'); }
+    if (now >= c.upAt) {
+      c.upAt = 0;
+      beep('change');
+      c.floorSaid = false;
+      const from = c.kmh;
+      if (setSpeed(c.kmh + STEP)) flashChange(from, target);
+    }
+    return;
+  }
+  const slower = (delta, text) => {
+    beep('change');
+    say(text);
+    c.capSaid = false;
+    const from = c.kmh;
+    if (setSpeed(Math.max(floor, c.kmh - delta))) flashChange(from, target);
+  };
+  if (avg > c.hi + HRZ.urgentBpm && c.since >= HRZ.urgentWait && c.kmh > floor) {
+    slower(2 * STEP, 'Puls deutlich über dem Zielbereich. Langsamer.');
+  } else if (avg > c.hi && c.since >= HRZ.downWait && trend > -HRZ.trend && c.kmh > floor) {
+    slower(STEP, 'Puls über dem Zielbereich. Etwas langsamer.');
+  } else if (avg < c.lo && c.since >= HRZ.upWait && trend < HRZ.trend && left > HRZ.lastUp) {
+    if (c.kmh + STEP <= Math.min(c.cap, max)) {
+      c.upAt = now + 3500;
+      c.beeped = 0;
+      say('Puls unter dem Zielbereich. Gleich etwas schneller.');
+    } else if (!c.capSaid) {
+      c.capSaid = true;
+      say('Höchsttempo erreicht.');
+      status('Pulszone: Höchsttempo ' + fmt(Math.min(c.cap, max)) + ' km/h erreicht');
+    }
+  }
+  if (avg > c.hi && c.kmh <= floor && !c.floorSaid) {
+    c.floorSaid = true;
+    status('Der Puls bleibt über dem Zielbereich, obwohl das Band schon langsam läuft.');
+  }
 }
 
 // Läuft nur mit dem Band: Bei Stopp bleibt das Programm in seiner Phase stehen
@@ -1107,8 +1443,10 @@ function progTick(dt) {
   program.done += dt;
   const ph = program.phases[program.i], next = program.phases[program.i + 1];
   const left = ph.s - program.t;
+  if (ph.kmh === null) zoneControl(dt, left);
+  if (!program) return;
   if (next) {
-    if (left <= 6 && program.spoke !== program.i) { program.spoke = program.i; say('Gleich ' + next.name + ', ' + kmhSpeech(clampKmh(next.kmh)) + '.'); }
+    if (left <= 6 && program.spoke !== program.i) { program.spoke = program.i; say('Gleich ' + phaseSpeech(next) + '.'); }
     const n = Math.ceil(left);
     if (n >= 1 && n <= 3 && program.beeped !== program.i + ':' + n) { program.beeped = program.i + ':' + n; beep('count'); }
   }
@@ -1136,18 +1474,39 @@ function renderProgram() {
   if (!p) return;
   const ph = p.phases[p.i], next = p.phases[p.i + 1];
   const left = Math.max(0, ph.s - p.t);
+  const nextText = next ? 'Danach ' + next.name + (next.kmh !== null ? ' ' + fmt(clampKmh(next.kmh)) : '') : 'Letzte Phase';
   if (p.fresh) {
     $('progPhase').textContent = p.name;
-    $('progNext').textContent = 'Startet mit dem Band, zuerst ' + ph.name + ' ' + fmt(clampKmh(ph.kmh)) + ' km/h';
+    $('progNext').textContent = 'Startet mit dem Band, zuerst ' + ph.name + ' ' + fmt(phaseKmh(ph)) + ' km/h';
+  } else if (ph.kmh === null) {
+    const c = p.ctl, pct = c.total >= 60 ? ', ' + Math.round(100 * c.inZone / c.total) + ' % der Zeit im Bereich' : '';
+    $('progPhase').textContent = 'Pulszone ' + c.lo + '–' + c.hi;   // Tempo steht schon im Tacho
+    $('progNext').textContent = !p.applied ? 'Pausiert, geht mit dem Band weiter'
+      : c.state === 'lost' ? 'Kein Puls, Tempo bleibt'
+      : c.upAt ? 'Puls ' + bpm + ', gleich schneller'
+      : 'Puls ' + bpm + ({ high: ', zu hoch', low: ', zu niedrig', in: ', im Bereich' }[c.state] || '') + pct;
   } else {
     $('progPhase').textContent = ph.name + ' ' + fmt(clampKmh(ph.kmh)) + ' km/h';
-    $('progNext').textContent = !p.applied ? 'Pausiert, geht mit dem Band weiter' : next ? 'Danach ' + next.name + ' ' + fmt(clampKmh(next.kmh)) : 'Letzte Phase';
+    $('progNext').textContent = !p.applied ? 'Pausiert, geht mit dem Band weiter' : nextText;
   }
   $('progLeft').textContent = clock(Math.ceil(left));
-  $('progCard').classList.toggle('soon', !!next && p.applied && left <= 3);
+  $('progCard').classList.toggle('soon', (!!next && p.applied && left <= 3) || !!(p.ctl && p.ctl.upAt));
+  // Automatischer Tempowechsel: Karte färbt sich, Text nennt das neue Tempo
+  const pending = p.ctl && p.ctl.upAt ? { dir: 'up', kmh: clampKmh(p.ctl.kmh + STEP), wait: Math.max(1, Math.ceil((p.ctl.upAt - Date.now()) / 1000)) } : null;
+  const f = pending || (p.flash && Date.now() < p.flash.until ? p.flash : null);
+  $('progCard').classList.toggle('up', !!f && f.dir === 'up');
+  $('progCard').classList.toggle('down', !!f && f.dir === 'down');
+  $('fsProg').classList.toggle('up', !!f && f.dir === 'up');
+  $('fsProg').classList.toggle('down', !!f && f.dir === 'down');
   $('progBar').style.width = (100 * p.done / p.total).toFixed(1) + '%';
   $('fsPhase').textContent = ph.name;
   $('fsLeft').textContent = clock(Math.ceil(left));
+  if (f) {
+    const word = f.dir === 'up' ? 'Schneller' : 'Langsamer';
+    $('progNext').textContent = pending ? 'Gleich schneller: ' + fmt(f.kmh) + ' km/h in ' + f.wait : word + ': ' + fmt(f.kmh) + ' km/h';
+    $('fsPhase').textContent = pending ? 'Gleich schneller' : word;
+    $('fsLeft').textContent = fmt(f.kmh);
+  }
 }
 
 // Zählt nur, solange das Band laut aktuellen Daten läuft
@@ -1436,6 +1795,7 @@ function render() {
   $('goalBar').style.width = Math.min(100, 100 * today / goal.value).toFixed(1) + '%';
   renderProgram();
   renderHr();
+  renderMute();
   // Läuft das Band (oder der Countdown), bleibt die Ansicht mit STOPP stehen
   const lock = state === 'moving';
   $('edit').disabled = $('tabHistory').disabled = $('tabProfile').disabled = lock;
@@ -1660,6 +2020,7 @@ function setSpeed(kmh) {
   if (!running()) return false;
   target = Math.round(clampKmh(kmh) * 10) / 10;
   lastSetAt = Date.now();
+  if (program && program.ctl) { program.ctl.kmh = target; program.ctl.since = 0; }
   const raw = Math.round(target * 100);
   render();
   send([0x02, raw & 0xff, raw >> 8]);
@@ -1670,8 +2031,13 @@ function change(delta) { setSpeed(current() + delta); }
 
 $('connect').onclick = connect;
 $('hrBtn').onclick = () => { if (!hrChar) connectHr(); };
+$('hrCopy').onclick = copyHrLog;
+$('muteBtn').onclick = () => setMuted(!muted);
+$('ageMinus').onclick = () => changeAge(-1);
+$('agePlus').onclick = () => changeAge(1);
 $('hrConnect').onclick = () => {
-  if (!hrChar) { connectHr(); return; }
+  if (!hrChar && !hrDevice) { connectHr(); return; }
+  hrLog(hrChar ? 'vom Nutzer getrennt' : 'Neuverbindung vom Nutzer abgebrochen');
   dropHr();
   status('Puls getrennt');
   render();
@@ -1741,6 +2107,7 @@ $('clear').onclick = () => {
 };
 window.addEventListener('pagehide', persist);
 document.addEventListener('visibilitychange', () => {
+  if (hrDevice) hrLog(document.visibilityState === 'hidden' ? 'App im Hintergrund' : 'App wieder im Vordergrund');
   if (document.visibilityState === 'hidden') persist();
   else if (control) keepAwake();
 });
@@ -1752,7 +2119,9 @@ try {
 try { const v = localStorage.getItem(VOICE_KEY); if (['aus', '5min', '1km'].includes(v)) voice = v; } catch (e) { /* Standard */ }
 loadGoal();
 loadCustom();
-try { hrKnown = localStorage.getItem(HR_KEY) === '1'; } catch (e) { /* ohne Speicher */ }
+try { const a = Number(localStorage.getItem(AGE_KEY)); if (a >= 15 && a <= 90) age = a; } catch (e) { /* ohne Alter */ }
+showAge();
+try { hrKnown = localStorage.getItem(HR_KEY) === '1'; muted = localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { /* ohne Speicher */ }
 showGoal();
 showVoice();
 showHeight();
@@ -1764,7 +2133,7 @@ showInstall();
 showBackup();
 takeShared();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => log('Offline-Start nicht verfügbar: ' + e.message));
-setInterval(() => { tick(); render(); }, 500);
+setInterval(() => { tick(); hrWatch(); render(); }, 500);
 render();
 </script>
 </body>
