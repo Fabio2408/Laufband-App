@@ -9,7 +9,8 @@ Wear-OS-App für die Galaxy Watch: liest den Puls und sendet ihn wie ein Bluetoo
 
 ## Download
 
-Neueste Version: https://github.com/Fabio2408/Laufband-App/releases/latest/download/hg6-puls.apk
+Unter https://github.com/Fabio2408/Laufband-App/releases die neueste Version „HG6 Puls für die Uhr“ wählen
+(Tag `uhr-<Nummer>`, Datei `hg6-puls.apk`).
 
 GitHub baut die APK bei jeder Änderung in `uhr/` neu (`.github/workflows/uhr.yml`).
 Signiert wird mit einem festen Schlüssel aus dem Actions-Secret `UHR_KEYSTORE` (Base64 einer PKCS12-Datei),
