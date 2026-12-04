@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Jede Version aus GitHub bekommt eine höhere Nummer, damit die Uhr sie als Update annimmt
+def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'de.fabio.hg6puls'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'de.fabio.hg6puls'
+        minSdk 30
+        targetSdk 35
+        versionCode run
+        versionName '1.' + run
+    }
+
+    // Fester Schlüssel aus dem GitHub-Secret UHR_KEYSTORE, damit die Uhr Updates ohne Deinstallieren annimmt.
+    // Fehlt er, entsteht nur ein Testbau mit wechselndem Schlüssel.
+    def keystore = file('../signing.jks')
+    signingConfigs {
+        release {
+            if (keystore.exists()) {
+                storeFile keystore
+                storeType 'pkcs12'
+                storePassword 'hg6puls'
+                keyAlias 'hg6puls'
+                keyPassword 'hg6puls'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore.exists() ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}

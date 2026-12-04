@@ -1,0 +1,60 @@
+name: Uhr-App bauen
+
+on:
+  push:
+    paths:
+      - 'uhr/**'
+      - '.github/workflows/uhr.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Schlüssel aus dem Secret holen
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.UHR_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            printf '%s' "$KEYSTORE" | tr -d ' \r\n' | base64 -d > uhr/signing.jks
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Secret UHR_KEYSTORE fehlt: nur Testbau, kein Download."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: APK bauen
+        run: gradle -p uhr assembleRelease --stacktrace --no-daemon
+
+      - name: APK umbenennen
+        run: cp uhr/app/build/outputs/apk/release/app-release.apk hg6-puls.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hg6-puls
+          path: hg6-puls.apk
+
+      - name: Als Download veröffentlichen
+        if: steps.key.outputs.signed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: uhr-${{ github.run_number }}
+          name: HG6 Puls für die Uhr (Version 1.${{ github.run_number }})
+          body: Uhr-App, die den Puls wie ein Bluetooth-Brustgurt sendet. Installation per ADB, siehe uhr/README.md.
+          files: hg6-puls.apk
+          make_latest: true
