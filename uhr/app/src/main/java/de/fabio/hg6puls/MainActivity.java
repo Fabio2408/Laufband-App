@@ -68,7 +68,13 @@ public class MainActivity extends Activity {
         all.setOrientation(LinearLayout.VERTICAL);
         all.setBackgroundColor(0xFF000000);
         all.addView(top);
-        all.addView(text("Protokoll", 11, 0xFF9AA4B2));
+        String version = "";
+        try {
+            version = " · Version " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            // ohne Versionsangabe
+        }
+        all.addView(text("Protokoll" + version, 11, 0xFF9AA4B2));
         all.addView(logView);
 
         ScrollView scroll = new ScrollView(this);
