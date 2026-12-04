@@ -497,7 +497,21 @@ const ARM_MS = 1200;        // Sperre gegen Doppeltipp, wenn die Buttons unten w
 const RESULTS = { 1: 'OK', 2: 'nicht unterstützt', 3: 'ungültiger Wert', 4: 'fehlgeschlagen', 5: 'keine Steuerfreigabe' };
 
 const $ = id => document.getElementById(id);
-const logLines = [];
+// Protokolle bleiben gespeichert, auch wenn die App geschlossen oder neu geladen wird
+const LOG_KEY = 'hg6.protokoll', HR_LOG_KEY = 'hg6.pulsprotokoll', LOG_MAX = 1000, HR_LOG_MAX = 400;
+function loadLines(key, most) {
+  try { const a = JSON.parse(localStorage.getItem(key)); return Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(-most) : []; }
+  catch (e) { return []; }
+}
+let logSaveTimer = null;
+function saveLogs() {
+  clearTimeout(logSaveTimer);
+  logSaveTimer = null;
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(logLines)); localStorage.setItem(HR_LOG_KEY, JSON.stringify(hrLines)); }
+  catch (e) { /* Speicher voll oder gesperrt: nur für diese Sitzung */ }
+}
+const saveLogsSoon = () => { if (!logSaveTimer) logSaveTimer = setTimeout(saveLogs, 1000); };
+const logLines = loadLines(LOG_KEY, LOG_MAX);
 let device = null, control = null, hasData = false, busy = false;
 let min = 1.0, max = DEFAULT_MAX;
 let rangeChar = null, rangePending = false;
@@ -568,6 +582,7 @@ function persist() {
 }
 
 function finish() {
+  bandGap = null;
   persist();
   sec = meters = steps = 0;
   trainingId = null;
@@ -783,14 +798,16 @@ const HR_SERVICE = 0x180d, HR_MEASURE = 0x2a37, HR_KEY = 'hg6.puls';
 // Neuverbindung ohne erneute Auswahl: geht, solange die App offen bleibt und der Sender seine Adresse behält
 const HR_RETRY = [2, 5, 10, 20, 30];     // s bis zum nächsten Versuch, danach alle 30 s
 // silent: Laut Protokoll kamen nach einer Neuverbindung meist sofort wieder Werte, Pausen ohne Neuverbindung dauerten bis 19 s
-const HRW = { gap: 5, silent: 10, giveUp: 15 * 60, timeout: 20, tipAfter: 2, tipWithin: 5 * 60 };   // s
-let hrDevice = null, hrChar = null, hrBusy = false, hrKnown = false;
+const HRW = { gap: 5, silent: 10, giveUp: 15 * 60, timeout: 20, tipAfter: 2, tipWithin: 5 * 60, askAfter: 3 };   // s bzw. Anzahl
+let hrDevice = null, hrChar = null, hrKnown = false;
+let hrPicking = false, hrRetrying = false;   // Auswahl durch dich bzw. automatische Neuverbindung läuft
+const hrBusy = () => hrPicking || hrRetrying;
 let hrRetryTimer = null, hrTries = 0, hrLostAt = 0, hrConnectedAt = 0, hrPacketAt = 0;
 let hrGapOpen = false, hrGapStart = 0, hrBadStreak = 0, hrReason = '';
 let hrQuietTimes = [], hrTip = false, hrTipSaid = false;   // Neuverbindungen wegen Stille, für den Hinweis zur Uhr-App
 const HR_TIP = 'Stockt der Puls oft? Mit Uhr: in der Sender-App „Always on“ aus- und wieder einschalten.';
 const hrStats = { drops: 0, back: 0, gaps: 0, longest: 0 };
-const hrLines = [];                      // eigenes Puls-Protokoll zum Prüfen von Abbrüchen
+const hrLines = loadLines(HR_LOG_KEY, HR_LOG_MAX);   // eigenes Puls-Protokoll zum Prüfen von Abbrüchen
 let bpm = null, bpmAt = 0;
 let bpmLog = [];                         // Pulswerte der letzten Minute
 function bpmAverage(from, to) {
@@ -804,7 +821,8 @@ const span = ms => ms < 120000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 
 function hrLog(msg) {
   log('Puls: ' + msg);
   hrLines.push(new Date().toLocaleTimeString('de-DE') + ' ' + msg);
-  if (hrLines.length > 400) hrLines.shift();
+  while (hrLines.length > HR_LOG_MAX) hrLines.shift();
+  saveLogsSoon();
 }
 
 function onHeartRate(e) {
@@ -834,20 +852,27 @@ function onHeartRate(e) {
 
 // Verbinden und Werte abonnieren; bricht nach HRW.timeout ab, falls Android nicht antwortet
 async function openHr(d) {
-  let timer;
-  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('keine Antwort nach ' + HRW.timeout + ' s')), HRW.timeout * 1000); });
+  let timer, late = false, c;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => { late = true; reject(new Error('keine Antwort nach ' + HRW.timeout + ' s')); }, HRW.timeout * 1000); });
+  const stale = () => late || hrDevice !== d;          // zu spät oder inzwischen ein anderes Gerät gewählt
   try {
-    await Promise.race([timeout, (async () => {
+    c = await Promise.race([timeout, (async () => {
       const service = await (await d.gatt.connect()).getPrimaryService(HR_SERVICE);
-      const c = await service.getCharacteristic(HR_MEASURE);
-      c.removeEventListener('characteristicvaluechanged', onHeartRate);   // keine doppelten Werte nach Neuverbindung
-      c.addEventListener('characteristicvaluechanged', onHeartRate);
-      await c.startNotifications();
-      hrChar = c;
+      const ch = await service.getCharacteristic(HR_MEASURE);
+      ch.removeEventListener('characteristicvaluechanged', onHeartRate);   // keine doppelten Werte nach Neuverbindung
+      if (stale()) { if (hrDevice !== d) d.gatt.disconnect(); return null; }
+      ch.addEventListener('characteristicvaluechanged', onHeartRate);
+      await ch.startNotifications();
+      return ch;
     })()]);
   } finally {
     clearTimeout(timer);
   }
+  if (!c || hrDevice !== d) {
+    if (c) { c.removeEventListener('characteristicvaluechanged', onHeartRate); d.gatt.disconnect(); }
+    throw new Error('durch neue Auswahl ersetzt');
+  }
+  hrChar = c;
   hrConnectedAt = hrPacketAt = Date.now();
   hrLostAt = 0; hrGapOpen = false; hrBadStreak = 0;
 }
@@ -879,7 +904,7 @@ function onHrDisconnect() {
 function scheduleHrRetry() {
   clearTimeout(hrRetryTimer);
   hrRetryTimer = null;
-  if (!hrDevice || hrChar) return;
+  if (!hrDevice || hrChar || hrPicking) return;
   if (Date.now() - hrLostAt > HRW.giveUp * 1000) {
     hrLog('Neuverbindung aufgegeben nach ' + span(Date.now() - hrLostAt));
     status('Puls nicht wieder verbunden. Oben auf das Herz tippen, um neu zu koppeln.', true);
@@ -890,9 +915,9 @@ function scheduleHrRetry() {
 
 async function retryHr() {
   hrRetryTimer = null;
-  if (!hrDevice || hrChar || hrBusy) return;
+  if (!hrDevice || hrChar || hrBusy()) return;
   hrTries++;
-  hrBusy = true;
+  hrRetrying = true;
   render();
   let ok = false;
   const lostAt = hrLostAt;
@@ -905,8 +930,13 @@ async function retryHr() {
     if (hrTip) hrTipSaid = true;
   } catch (e) {
     hrLog('Versuch ' + hrTries + ' fehlgeschlagen: ' + e.message);
+    // Nach ausgeschaltetem Bluetooth findet Chrome das Gerät oft erst über eine neue Suche wieder
+    if (hrTries === HRW.askAfter && !hrPicking) {
+      hrLog('kommt nicht von selbst zurück: Hinweis zum Neu-Suchen angezeigt');
+      status('Puls kommt nicht von selbst zurück. Oben aufs Herz tippen, um neu zu suchen.');
+    }
   } finally {
-    hrBusy = false;
+    hrRetrying = false;
     if (!ok) scheduleHrRetry();
     render();
   }
@@ -914,7 +944,7 @@ async function retryHr() {
 
 // Wachhund: Pausen ohne Werte protokollieren, nach längerer Stille neu verbinden
 function hrWatch() {
-  if (!hrChar || hrBusy) return;
+  if (!hrChar || hrBusy()) return;
   const quiet = Date.now() - hrPacketAt;
   if (quiet > HRW.gap * 1000 && !hrGapOpen) {
     hrGapOpen = true;
@@ -936,17 +966,21 @@ function hrWatch() {
 }
 
 async function connectHr() {
-  if (hrBusy) return;
+  if (hrPicking) return;                                // eine laufende Neuverbindung hindert die Auswahl nicht
   if (!navigator.bluetooth) { status('Kein Web Bluetooth. Bitte in Chrome auf Android öffnen.'); return; }
   let d;
+  hrPicking = true;
   try {
     d = await navigator.bluetooth.requestDevice({ filters: [{ services: [HR_SERVICE] }] });
   } catch (e) {
+    hrPicking = false;
     if (e.name === 'NotFoundError') hrLog('Auswahl abgebrochen');       // eine laufende Neuverbindung geht weiter
     else status('Puls nicht verbunden: ' + e.message, true);
+    scheduleHrRetry();
+    render();
     return;
   }
-  hrBusy = true; render();
+  render();
   try {
     dropHr();
     hrDevice = d;
@@ -968,7 +1002,7 @@ async function connectHr() {
     status('Puls nicht verbunden: ' + e.message, true);
     dropHr();
   } finally {
-    hrBusy = false;
+    hrPicking = false;
     if (pickerOpen) renderChoices();
     render();
   }
@@ -992,13 +1026,13 @@ function renderHr() {
   const on = hrChar !== null, fresh = bpmFresh();
   $('hrBtn').hidden = !(hrKnown || on);
   $('hrBtn').classList.toggle('on', on && fresh);
-  $('hrText').textContent = hrBusy || (hrDevice && !on) ? '…' : on ? (fresh ? String(bpm) : '–') : 'Puls';
+  $('hrText').textContent = on ? (fresh ? String(bpm) : '–') : hrBusy() || hrDevice ? '…' : 'Puls';
   $('hrStats').textContent = hrSummary();
   $('hrStats').hidden = !hrSummary();
   $('hrTip').textContent = HR_TIP;
   $('hrTip').hidden = !hrTip;
-  $('hrConnect').textContent = on ? 'Puls trennen' : hrDevice ? 'Neuverbindung abbrechen' : hrBusy ? 'Verbinde …' : 'Puls verbinden';
-  $('hrConnect').disabled = hrBusy;
+  $('hrConnect').textContent = on ? 'Puls trennen' : hrPicking ? 'Verbinde …' : hrDevice ? 'Neuverbindung abbrechen' : 'Puls verbinden';
+  $('hrConnect').disabled = hrPicking;
   $('fsHr').hidden = !on;
   $('fsBpm').textContent = fresh ? String(bpm) : '–';
 }
@@ -1803,8 +1837,9 @@ const fmt = v => v === null ? '–' : v.toFixed(1).replace('.', ',');
 
 function log(msg) {
   logLines.push(new Date().toLocaleTimeString('de-DE') + ' ' + msg);
-  if (logLines.length > 400) logLines.shift();
+  while (logLines.length > LOG_MAX) logLines.shift();
   $('log').textContent = logLines.join('\n');
+  saveLogsSoon();
 }
 function status(msg, alert = false) {
   if (alert) exitFull();                       // Warnungen müssen sichtbar sein
@@ -1946,6 +1981,7 @@ function onData(e) {
     if (kmh === 0) stopped = false;
     // Steigt das Tempo wieder (nicht direkt beim Ausrollen), gilt die Stopp-Meldung nicht mehr
     if (kmh === 0 || (kmh > actual && Date.now() - haltAt > 3000)) haltAt = 0;
+    if (bandGap) bridgeGap(kmh);
     actual = kmh;
     hasData = true;
     render();
@@ -2085,7 +2121,28 @@ async function connect(known) {
   }
 }
 
+// Lief das Band vor dem Abbruch und läuft es nach dem Wiederverbinden, lief es vermutlich durch
+const BRIDGE_MAX = 10 * 60;                  // s; längere Lücken bleiben offen
+let bandGap = null;
+function bridgeGap(kmh) {
+  const g = bandGap, gap = (Date.now() - g.at) / 1000;
+  bandGap = null;
+  if (!(kmh > 0) || trainingId === null || gap > BRIDGE_MAX) {
+    log('Verbindungslücke von ' + span(gap * 1000) + ' nicht überbrückt' + (kmh > 0 ? ' (zu lang)' : ' (Band steht)'));
+    return;
+  }
+  const v = Math.min(g.kmh, kmh), m = v / 3.6 * gap;
+  sec += gap;
+  meters += m;
+  if (heightCm) steps += m / stepLength(v, heightCm);
+  lastMoveAt = Date.now();
+  persist();
+  log('Verbindungslücke von ' + span(gap * 1000) + ' überbrückt: ' + Math.round(m) + ' m mit ' + fmt(v) + ' km/h geschätzt');
+  status('Verbindung wieder da. Lücke von ' + span(gap * 1000) + ' mit ca. ' + distance(m) + ' ergänzt (geschätzt).');
+}
+
 function onDisconnect() {
+  if (trainingId !== null && actual > 0 && !stopped) bandGap = { at: Date.now(), kmh: actual };
   exitFull();
   reset();
   status('Verbindung getrennt. Das Band läuft eventuell weiter!', true);
@@ -2206,10 +2263,10 @@ $('clear').onclick = () => {
   status(saved ? 'Training gespeichert' : 'Zu kurz zum Speichern (unter 30 Sekunden)');
   render();
 };
-window.addEventListener('pagehide', persist);
+window.addEventListener('pagehide', () => { persist(); saveLogs(); });
 document.addEventListener('visibilitychange', () => {
   if (hrDevice) hrLog(document.visibilityState === 'hidden' ? 'App im Hintergrund' : 'App wieder im Vordergrund');
-  if (document.visibilityState === 'hidden') persist();
+  if (document.visibilityState === 'hidden') { persist(); saveLogs(); }
   else if (control) keepAwake();
 });
 
@@ -2229,6 +2286,12 @@ showHeight();
 loadTrainings();
 resumeTraining();
 renderHistory();
+{ // Trennlinie, damit im gespeicherten Protokoll klar ist, wo ein neuer App-Start beginnt
+  const mark = new Date().toLocaleTimeString('de-DE') + ' ——— App gestartet am ' + new Date().toLocaleDateString('de-DE') + ' ———';
+  logLines.push(mark); hrLines.push(mark);
+  $('log').textContent = logLines.join('\n');
+  saveLogsSoon();
+}
 const alerted = warnIfStillMoving();
 showInstall();
 showBackup();
