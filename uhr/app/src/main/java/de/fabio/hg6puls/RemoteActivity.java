@@ -110,7 +110,6 @@ public class RemoteActivity extends Activity {
         BluetoothLeAdvertiser advertiser;
         String oldName;
         boolean renamed, advertising, advRequested;
-        int added;
         final Set<BluetoothDevice> clients = new HashSet<>();
         final Map<String,byte[]> subscriptions = new HashMap<>();
         boolean active() { return session==this; }
@@ -136,8 +135,29 @@ public class RemoteActivity extends Activity {
             }
             server=manager.openGattServer(RemoteActivity.this,gatt);
             if(server==null) { stop("GATT nicht verfügbar"); return; }
-            if(!server.addService(service("FFF0","FFF8","FFF9"))) stop("FFF0 konnte nicht registriert werden");
+            if(!server.addService(deviceInformation())) stop("180A konnte nicht registriert werden");
             ui.postDelayed(()->{if(active()&&!advertising) stop("Start-Timeout");},15000);
+        }
+        // Exact single-byte values from nRF Connect; other strings reproduce the displayed values.
+        byte[] information(UUID id) {
+            switch(shortId(id)) {
+                case "2A29": return new byte[]{0x26};
+                case "2A24": return new byte[]{(byte)0xFE};
+                case "2A25": return ascii("REMOTE");
+                case "2A27": return ascii("AS20_Rev07");
+                case "2A26":
+                case "2A28": return ascii("3.00.52");
+                case "2A23": return new byte[]{0x31,0x43,0x3A,0x31,0x43,0x3A,0x45,0x43,0x3A,0x39,0x34,0x3A,0x36,0x32,0x3A,0x30,0x46,0x00};
+                default: return null;
+            }
+        }
+        byte[] ascii(String value) { return value.getBytes(java.nio.charset.StandardCharsets.US_ASCII); }
+        BluetoothGattService deviceInformation() {
+            BluetoothGattService s=new BluetoothGattService(uuid("180A"),BluetoothGattService.SERVICE_TYPE_PRIMARY);
+            for(String id:new String[]{"2A29","2A24","2A25","2A27","2A26","2A28","2A23"}) {
+                s.addCharacteristic(new BluetoothGattCharacteristic(uuid(id),BluetoothGattCharacteristic.PROPERTY_READ,BluetoothGattCharacteristic.PERMISSION_READ));
+            }
+            return s;
         }
         BluetoothGattService service(String svc,String write,String notify) {
             BluetoothGattService s=new BluetoothGattService(uuid(svc),BluetoothGattService.SERVICE_TYPE_PRIMARY);
@@ -181,9 +201,11 @@ public class RemoteActivity extends Activity {
                     try {
                         if(result!=BluetoothGatt.GATT_SUCCESS) { stop("GATT Fehler "+result); return; }
                         note("Dienst "+shortId(s.getUuid())+" bereit");
-                        if(++added==1) {
+                        if(uuid("180A").equals(s.getUuid())) {
+                            if(!server.addService(service("FFF0","FFF8","FFF9"))) stop("FFF0 konnte nicht registriert werden");
+                        } else if(uuid("FFF0").equals(s.getUuid())) {
                             if(!server.addService(service("AE00","AE01","AE02"))) stop("AE00 konnte nicht registriert werden");
-                        } else advertise(20);
+                        } else if(uuid("AE00").equals(s.getUuid())) advertise(20);
                     } catch(RuntimeException e) { stop("GATT: "+e); }
                 });
             }
@@ -206,7 +228,14 @@ public class RemoteActivity extends Activity {
                 ui.post(()->{if(active()) note("MTU "+mtu);});
             }
             @Override public void onCharacteristicReadRequest(BluetoothDevice d,int id,int offset,BluetoothGattCharacteristic c) {
-                ui.post(()->{if(active()) {note("Lesen "+shortId(c.getUuid())); respond(d,id,BluetoothGatt.GATT_READ_NOT_PERMITTED,offset,null);}});
+                ui.post(()->{
+                    if(!active()) return;
+                    byte[] data=uuid("180A").equals(c.getService().getUuid())?information(c.getUuid()):null;
+                    note("Lesen "+shortId(c.getUuid())+": "+hex(data));
+                    if(data==null) respond(d,id,BluetoothGatt.GATT_READ_NOT_PERMITTED,offset,null);
+                    else if(offset<0 || offset>data.length) respond(d,id,BluetoothGatt.GATT_INVALID_OFFSET,offset,null);
+                    else respond(d,id,BluetoothGatt.GATT_SUCCESS,offset,Arrays.copyOfRange(data,offset,data.length));
+                });
             }
             @Override public void onCharacteristicWriteRequest(BluetoothDevice d,int id,BluetoothGattCharacteristic c,boolean prepared,boolean response,int offset,byte[] value) {
                 byte[] copy=value==null?new byte[0]:value.clone();
