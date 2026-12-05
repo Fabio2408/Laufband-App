@@ -11,10 +11,13 @@ import android.view.WindowManager;
 import android.widget.*;
 import java.util.*;
 
- /** First diagnostic only: no application-level notifications or control commands. */
+ /** Diagnostic: replay one observed unsolicited FFF9 notification; no other application messages. */
 public class RemoteActivity extends Activity {
     private static final String NAME = "AS20Remote_PAIR";
     private static final UUID CCCD = uuid("2902");
+    private static final UUID STATUS_CHAR = uuid("FFF9");
+    // Observed without pressing a button; semantic meaning and cadence unverified.
+    private static final byte[] OBSERVED = {(byte)0xB1,0x0C,0x07,0,0,0,0,0,0,0,(byte)0xBA};
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> logs = new ArrayDeque<>();
     private TextView status, log;
@@ -60,7 +63,7 @@ public class RemoteActivity extends Activity {
         box.addView(log);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box); setContentView(scroll);
-        note("Nur Erkennung. Keine Steuerdaten.");
+        note("Erkennung + beobachtete FFF9-Meldung.");
     }
     @Override protected void onStart() { super.onStart(); visible = true; }
     @Override protected void onStop() { visible = false; stop("Gestoppt"); super.onStop(); }
@@ -196,6 +199,9 @@ public class RemoteActivity extends Activity {
                     status.setText(clients.isEmpty()?"Sichtbar · AF30":"Verbunden: "+clients.size());
                 });
             }
+            @Override public void onNotificationSent(BluetoothDevice d,int result) {
+                ui.post(()->{if(active()) note("Notify Ergebnis: "+result);});
+            }
             @Override public void onMtuChanged(BluetoothDevice d,int mtu) {
                 ui.post(()->{if(active()) note("MTU "+mtu);});
             }
@@ -219,9 +225,15 @@ public class RemoteActivity extends Activity {
                     if(prepared) result=BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED;
                     else if(offset!=0) result=BluetoothGatt.GATT_INVALID_OFFSET;
                     else if(!CCCD.equals(desc.getUuid()) || !(Arrays.equals(copy,new byte[]{0,0})||Arrays.equals(copy,new byte[]{1,0}))) result=BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED;
-                    else subscriptions.put(key,copy);
+                    boolean wasEnabled=Arrays.equals(subscriptions.get(key),new byte[]{1,0});
+                    if(result==BluetoothGatt.GATT_SUCCESS) subscriptions.put(key,copy);
                     note("CCCD "+shortId(desc.getCharacteristic().getUuid())+": "+hex(copy));
                     if(response) respond(d,id,result,offset,null);
+                    if(result==BluetoothGatt.GATT_SUCCESS && !wasEnabled && STATUS_CHAR.equals(desc.getCharacteristic().getUuid()) && Arrays.equals(copy,new byte[]{1,0})) {
+                        ui.postDelayed(()->{
+                            if(active() && Arrays.equals(subscriptions.get(key),new byte[]{1,0})) sendObserved(d,desc.getCharacteristic());
+                        },150);
+                    }
                 });
             }
             @Override public void onDescriptorReadRequest(BluetoothDevice d,int id,int offset,BluetoothGattDescriptor desc) {
@@ -237,6 +249,19 @@ public class RemoteActivity extends Activity {
                 ui.post(()->{if(active()) respond(d,id,BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED,0,null);});
             }
         };
+        void sendObserved(BluetoothDevice d,BluetoothGattCharacteristic characteristic) {
+            if(server==null) return;
+            try {
+                boolean queued;
+                if(Build.VERSION.SDK_INT>=33) {
+                    queued=server.notifyCharacteristicChanged(d,characteristic,false,OBSERVED.clone())==0;
+                } else {
+                    characteristic.setValue(OBSERVED.clone());
+                    queued=server.notifyCharacteristicChanged(d,characteristic,false);
+                }
+                note("FFF9 "+(queued?"Notify angefordert: ":"Notify fehlgeschlagen: ")+hex(OBSERVED));
+            } catch(RuntimeException e) { note("FFF9 Notify: "+e); }
+        }
         void respond(BluetoothDevice d,int id,int result,int offset,byte[] value) {
             try { if(server!=null) server.sendResponse(d,id,result,offset,value); }
             catch(RuntimeException e) { note("Antwort: "+e); }
