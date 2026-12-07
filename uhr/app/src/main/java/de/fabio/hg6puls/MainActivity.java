@@ -104,6 +104,17 @@ public class MainActivity extends Activity {
         nameBox.addView(nameView);
         nameBox.addView(renameButton);
         all.addView(nameBox);
+        Button remote = new Button(this);
+        remote.setAllCaps(false);
+        remote.setText("AS20 Fernbedienung · Test");
+        remote.setOnClickListener(v -> {
+            if (PulseService.running) {
+                android.widget.Toast.makeText(this, "Bitte zuerst Puls stoppen", android.widget.Toast.LENGTH_SHORT).show();
+            } else {
+                startActivity(new Intent(this, RemoteActivity.class));
+            }
+        });
+        all.addView(remote);
 
         String version = "";
         try {

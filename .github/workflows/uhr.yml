@@ -57,7 +57,7 @@ jobs:
           path: hg6-puls.apk
 
       - name: Als Download veröffentlichen
-        if: steps.key.outputs.signed == 'true'
+        if: github.ref == 'refs/heads/main' && steps.key.outputs.signed == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: uhr-${{ github.run_number }}
