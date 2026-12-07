@@ -60,10 +60,22 @@ public class MainActivity extends Activity {
         button.setMinWidth(Math.round(w * 0.5f));
         button.setOnClickListener(v -> toggle());
 
+        Button tacho = new Button(this);
+        tacho.setAllCaps(false);
+        tacho.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tacho.setTextColor(0xFFFFFFFF);
+        tacho.setText("Laufband steuern");
+        GradientDrawable tb = new GradientDrawable();
+        tb.setCornerRadius(dp(22));
+        tb.setColor(0xFF1C2838);
+        tacho.setBackground(tb);
+        tacho.setOnClickListener(v -> startActivity(new Intent(this, TreadmillActivity.class)));
+
         top.addView(label);
         top.addView(bpmView);
         top.addView(stateView);
         top.addView(button);
+        top.addView(tacho);
 
         logView = text("", 10, 0xFF7F8A99);
         logView.setGravity(Gravity.START);
