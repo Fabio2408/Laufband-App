@@ -11,17 +11,19 @@ import android.view.WindowManager;
 import android.widget.*;
 import java.util.*;
 
- /** Diagnostic: replay one observed unsolicited FFF9 notification; no other application messages. */
+ /** Diagnostic: switch between two captured FFF9 status packets. */
 public class RemoteActivity extends Activity {
     private static final String NAME = "AS20Remote_PAIR";
     private static final UUID CCCD = uuid("2902");
     private static final UUID STATUS_CHAR = uuid("FFF9");
     // Observed without pressing a button; semantic meaning and cadence unverified.
-    private static final byte[] OBSERVED = {(byte)0xB1,0x0C,0x07,0,0,0,0,0,0,0,(byte)0xBA};
+    private static final byte[] LAUFEN = {(byte)0xB1,0x0C,0x07,0,0,0,0,0,0,0,(byte)0xBA};
+    private static final byte[] GEHEN = {(byte)0xB1,0x0C,0x07,0,0,0,0x03,0,0,0,(byte)0xB9};
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> logs = new ArrayDeque<>();
     private TextView status, log;
-    private Button toggle;
+    private Button toggle, modeButton;
+    private TextView modeLabel;
     private Session session;
     private boolean visible;
 
@@ -55,6 +57,18 @@ public class RemoteActivity extends Activity {
         toggle.setAllCaps(false); toggle.setText("Start");
         toggle.setOnClickListener(v -> { if(session != null) stop("Gestoppt"); else requestStart(); });
         box.addView(toggle);
+        modeLabel = new TextView(this);
+        modeLabel.setGravity(Gravity.CENTER);
+        modeLabel.setText("Teststatus: Laufen (BA)");
+        box.addView(modeLabel);
+        modeButton = new Button(this);
+        modeButton.setAllCaps(false);
+        modeButton.setOnClickListener(v -> {
+            Session s = session;
+            if(s != null && s.hasStatusSubscriber()) s.switchMode();
+        });
+        box.addView(modeButton);
+        updateModeUi();
         Button back = new Button(this);
         back.setAllCaps(false); back.setText("Zurück"); back.setOnClickListener(v -> finish());
         box.addView(back);
@@ -63,7 +77,7 @@ public class RemoteActivity extends Activity {
         box.addView(log);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box); setContentView(scroll);
-        note("Erkennung + beobachtete FFF9-Meldung.");
+        note("Erkennung + zwei FFF9-Teststatus.");
     }
     @Override protected void onStart() { super.onStart(); visible = true; }
     @Override protected void onStop() { visible = false; stop("Gestoppt"); super.onStop(); }
@@ -73,6 +87,14 @@ public class RemoteActivity extends Activity {
         logs.addFirst(new java.text.SimpleDateFormat("HH:mm:ss", Locale.GERMANY).format(new Date())+" "+msg);
         while(logs.size()>60) logs.removeLast();
         if(log!=null) log.setText(String.join("\n",logs));
+    }
+    private void updateModeUi() {
+        if(modeButton == null || modeLabel == null) return;
+        Session s = session;
+        boolean gehen = s != null && s.gehen;
+        modeLabel.setText("Teststatus: " + (gehen ? "Gehen (B9)" : "Laufen (BA)"));
+        modeButton.setText(gehen ? "Zu Laufen wechseln" : "Zu Gehen wechseln");
+        modeButton.setEnabled(s != null && s.hasStatusSubscriber());
     }
     private void requestStart() {
         if (PulseService.running) { note("Bitte zuerst Puls stoppen."); return; }
@@ -103,6 +125,7 @@ public class RemoteActivity extends Activity {
         if(s!=null) { s.close(); note(why); }
         if(status!=null) status.setText(why);
         if(toggle!=null) toggle.setText("Start");
+        updateModeUi();
     }
     private final class Session {
         BluetoothAdapter adapter;
@@ -110,9 +133,28 @@ public class RemoteActivity extends Activity {
         BluetoothLeAdvertiser advertiser;
         String oldName;
         boolean renamed, advertising, advRequested;
+        boolean gehen = false;
         final Set<BluetoothDevice> clients = new HashSet<>();
         final Map<String,byte[]> subscriptions = new HashMap<>();
         boolean active() { return session==this; }
+        boolean subscribed(BluetoothDevice d) {
+            return Arrays.equals(subscriptions.get(d.getAddress()+"/"+STATUS_CHAR),new byte[]{1,0});
+        }
+        boolean hasStatusSubscriber() {
+            if(!active() || server == null) return false;
+            for(BluetoothDevice d:clients) if(subscribed(d)) return true;
+            return false;
+        }
+        void switchMode() {
+            if(!hasStatusSubscriber()) return;
+            BluetoothGattService svc = server.getService(uuid("FFF0"));
+            BluetoothGattCharacteristic characteristic = svc==null ? null : svc.getCharacteristic(STATUS_CHAR);
+            if(characteristic==null) { note("FFF9 nicht verfügbar"); return; }
+            gehen = !gehen;
+            note("Teststatus: "+(gehen ? "Gehen" : "Laufen"));
+            for(BluetoothDevice d:clients) if(subscribed(d)) sendObserved(d,characteristic);
+            updateModeUi();
+        }
         void begin() {
             BluetoothManager manager = getSystemService(BluetoothManager.class);
             adapter = manager==null?null:manager.getAdapter();
@@ -219,6 +261,7 @@ public class RemoteActivity extends Activity {
                         note("Getrennt: "+d.getAddress()+" ("+result+")");
                     }
                     status.setText(clients.isEmpty()?"Sichtbar · AF30":"Verbunden: "+clients.size());
+                    updateModeUi();
                 });
             }
             @Override public void onNotificationSent(BluetoothDevice d,int result) {
@@ -258,6 +301,7 @@ public class RemoteActivity extends Activity {
                     if(result==BluetoothGatt.GATT_SUCCESS) subscriptions.put(key,copy);
                     note("CCCD "+shortId(desc.getCharacteristic().getUuid())+": "+hex(copy));
                     if(response) respond(d,id,result,offset,null);
+                    updateModeUi();
                     if(result==BluetoothGatt.GATT_SUCCESS && !wasEnabled && STATUS_CHAR.equals(desc.getCharacteristic().getUuid()) && Arrays.equals(copy,new byte[]{1,0})) {
                         ui.postDelayed(()->{
                             if(active() && Arrays.equals(subscriptions.get(key),new byte[]{1,0})) sendObserved(d,desc.getCharacteristic());
@@ -280,15 +324,16 @@ public class RemoteActivity extends Activity {
         };
         void sendObserved(BluetoothDevice d,BluetoothGattCharacteristic characteristic) {
             if(server==null) return;
+            byte[] data = gehen ? GEHEN : LAUFEN;
             try {
                 boolean queued;
                 if(Build.VERSION.SDK_INT>=33) {
-                    queued=server.notifyCharacteristicChanged(d,characteristic,false,OBSERVED.clone())==0;
+                    queued=server.notifyCharacteristicChanged(d,characteristic,false,data.clone())==0;
                 } else {
-                    characteristic.setValue(OBSERVED.clone());
+                    characteristic.setValue(data.clone());
                     queued=server.notifyCharacteristicChanged(d,characteristic,false);
                 }
-                note("FFF9 "+(queued?"Notify angefordert: ":"Notify fehlgeschlagen: ")+hex(OBSERVED));
+                note("FFF9 "+(queued?"Notify angefordert: ":"Notify fehlgeschlagen: ")+hex(data));
             } catch(RuntimeException e) { note("FFF9 Notify: "+e); }
         }
         void respond(BluetoothDevice d,int id,int result,int offset,byte[] value) {
