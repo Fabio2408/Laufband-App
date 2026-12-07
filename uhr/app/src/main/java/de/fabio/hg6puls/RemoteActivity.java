@@ -23,7 +23,8 @@ public class RemoteActivity extends Activity {
     private final ArrayDeque<String> logs = new ArrayDeque<>();
     private TextView status, log;
     private Button toggle, modeButton;
-    private TextView modeLabel;
+    private TextView modeLabel, subscriptionLabel;
+    private CheckBox keepName;
     private Session session;
     private boolean visible;
 
@@ -53,6 +54,13 @@ public class RemoteActivity extends Activity {
         status.setGravity(Gravity.CENTER);
         status.setText("Gestoppt");
         box.addView(status);
+        keepName = new CheckBox(this);
+        keepName.setText("Uhrnamen behalten");
+        keepName.setChecked(false);
+        box.addView(keepName);
+        subscriptionLabel = new TextView(this);
+        subscriptionLabel.setGravity(Gravity.CENTER);
+        box.addView(subscriptionLabel);
         toggle = new Button(this);
         toggle.setAllCaps(false); toggle.setText("Start");
         toggle.setOnClickListener(v -> { if(session != null) stop("Gestoppt"); else requestStart(); });
@@ -94,7 +102,9 @@ public class RemoteActivity extends Activity {
         boolean gehen = s != null && s.gehen;
         modeLabel.setText("Teststatus: " + (gehen ? "Gehen (B9)" : "Laufen (BA)"));
         modeButton.setText(gehen ? "Zu Laufen wechseln" : "Zu Gehen wechseln");
-        modeButton.setEnabled(s != null && s.hasStatusSubscriber());
+        boolean subscribed = s != null && s.hasStatusSubscriber();
+        modeButton.setEnabled(subscribed);
+        if(subscriptionLabel != null) subscriptionLabel.setText("FFF9: " + (subscribed ? "aktiv" : "nicht abonniert"));
     }
     private void requestStart() {
         if (PulseService.running) { note("Bitte zuerst Puls stoppen."); return; }
@@ -113,8 +123,9 @@ public class RemoteActivity extends Activity {
     }
     private void start() {
         if (!visible || session!=null || PulseService.running) return;
-        Session s = new Session();
+        Session s = new Session(keepName.isChecked());
         session = s;
+        keepName.setEnabled(false);
         toggle.setText("Stopp");
         status.setText("Starte …");
         try { s.begin(); } catch(RuntimeException e) { stop("Fehler: "+e); }
@@ -125,13 +136,16 @@ public class RemoteActivity extends Activity {
         if(s!=null) { s.close(); note(why); }
         if(status!=null) status.setText(why);
         if(toggle!=null) toggle.setText("Start");
+        if(keepName!=null) keepName.setEnabled(true);
         updateModeUi();
     }
     private final class Session {
         BluetoothAdapter adapter;
         BluetoothGattServer server;
         BluetoothLeAdvertiser advertiser;
-        String oldName;
+        String oldName, advertisedName;
+        final boolean keepWatchName;
+        Session(boolean keepWatchName) { this.keepWatchName = keepWatchName; }
         boolean renamed, advertising, advRequested;
         boolean gehen = false;
         final Set<BluetoothDevice> clients = new HashSet<>();
@@ -170,7 +184,9 @@ public class RemoteActivity extends Activity {
             }
             oldName=adapter.getName();
             if(oldName==null) { stop("Bluetooth-Name nicht lesbar"); return; }
-            if(!NAME.equals(oldName)) {
+            if(keepWatchName && oldName.toUpperCase(Locale.ROOT).startsWith("AS20REMOTE")) { stop("Erst Uhrnamen im Hauptmenü zurücksetzen"); return; }
+            advertisedName = keepWatchName ? oldName : NAME;
+            if(!keepWatchName && !NAME.equals(oldName)) {
                 getPreferences(MODE_PRIVATE).edit().putString("oldName",oldName).commit();
                 renamed=adapter.setName(NAME);
                 if(!renamed) { getPreferences(MODE_PRIVATE).edit().remove("oldName").apply(); stop("Namensänderung abgelehnt"); return; }
@@ -212,9 +228,9 @@ public class RemoteActivity extends Activity {
         void advertise(int remaining) {
             if(!active() || advertising || advRequested) return;
             try {
-                if(!NAME.equals(adapter.getName())) {
+                if(!advertisedName.equals(adapter.getName())) {
                     if(remaining>0) ui.postDelayed(()->advertise(remaining-1),250);
-                    else stop("Originalname nicht übernommen");
+                    else stop("Gewählter Name nicht übernommen");
                     return;
                 }
                 AdvertisingSetParameters params = new AdvertisingSetParameters.Builder()
@@ -232,7 +248,7 @@ public class RemoteActivity extends Activity {
                     if(!active()) return;
                     if(result!=ADVERTISE_SUCCESS) { stop("Advertising Fehler "+result); return; }
                     advertising=true; status.setText("Sichtbar · AF30");
-                    note("AS20Remote_PAIR · Legacy · 500 ms");
+                    note("Name: "+advertisedName+" · Legacy · 500 ms");
                 });
             }
         };
