@@ -803,11 +803,14 @@ function renderHistory() {
 
 // ---------- Puls: Brustgurt oder Uhr mit Puls-Sender (Bluetooth-Standard 0x180D) ----------
 const HR_SERVICE = 0x180d, HR_MEASURE = 0x2a37, HR_KEY = 'hg6.puls';
+// Fernsteuerung von der Uhr: die Uhr meldet Tastendrücke (CMD), die App schickt ihr den Tacho-Zustand (STATE)
+const REMOTE_SERVICE = 0xffe0, REMOTE_CMD = 0xffe1, REMOTE_STATE = 0xffe2;
 // Neuverbindung ohne erneute Auswahl: geht, solange die App offen bleibt und der Sender seine Adresse behält
 const HR_RETRY = [2, 5, 10, 20, 30];     // s bis zum nächsten Versuch, danach alle 30 s
 // silent: Laut Protokoll kamen nach einer Neuverbindung meist sofort wieder Werte, Pausen ohne Neuverbindung dauerten bis 19 s
 const HRW = { gap: 5, silent: 10, giveUp: 15 * 60, timeout: 20, tipAfter: 2, tipWithin: 5 * 60, askAfter: 3 };   // s bzw. Anzahl
 let hrDevice = null, hrChar = null, hrKnown = false;
+let remoteCmd = null, remoteState = null, lastRemoteWrite = 0;   // Fernsteuerung über die Uhr
 let hrPicking = false, hrRetrying = false;   // Auswahl durch dich bzw. automatische Neuverbindung läuft
 const hrBusy = () => hrPicking || hrRetrying;
 let hrRetryTimer = null, hrTries = 0, hrLostAt = 0, hrConnectedAt = 0, hrPacketAt = 0;
@@ -883,6 +886,46 @@ async function openHr(d) {
   hrChar = c;
   hrConnectedAt = hrPacketAt = Date.now();
   hrLostAt = 0; hrGapOpen = false; hrBadStreak = 0;
+  try { await setupRemote(d); } catch (e) { remoteCmd = null; remoteState = null; }   // Uhr ohne Fernsteuerung ist ok
+}
+
+// Fernsteuerung einrichten: auf Tastendrücke der Uhr hören, Zustandskanal merken
+async function setupRemote(d) {
+  const svc = await d.gatt.getPrimaryService(REMOTE_SERVICE);
+  const cmd = await svc.getCharacteristic(REMOTE_CMD);
+  cmd.removeEventListener('characteristicvaluechanged', onRemoteCmd);
+  cmd.addEventListener('characteristicvaluechanged', onRemoteCmd);
+  await cmd.startNotifications();
+  remoteCmd = cmd;
+  remoteState = await svc.getCharacteristic(REMOTE_STATE);
+  lastRemoteWrite = 0;
+  log('Uhr-Fernsteuerung bereit');
+}
+
+// Taste von der Uhr: 1 Start, 2 Stopp, 3 schneller, 4 langsamer
+function onRemoteCmd(e) {
+  if (control === null) return;                 // ohne Laufband nichts tun
+  const cmd = e.target.value.getUint8(e.target.value.byteLength - 1);
+  if (cmd === 1) start();
+  else if (cmd === 2) stop();
+  else if (cmd === 3) change(STEP);
+  else if (cmd === 4) change(-STEP);
+}
+
+// Tacho-Zustand an die Uhr schicken, höchstens etwa einmal pro Sekunde
+function sendRemoteState() {
+  if (!remoteState) return;
+  const now = Date.now();
+  if (now - lastRemoteWrite < 800) return;
+  lastRemoteWrite = now;
+  const spd = Math.round((actual !== null ? actual : 0) * 100);
+  const tgt = Math.round((target !== null ? target : (actual || 0)) * 100);
+  const mx = Math.round(max * 100);
+  const flags = (running() ? 1 : 0) | (control !== null ? 2 : 0);
+  const data = new Uint8Array([flags, spd & 255, spd >> 8, tgt & 255, tgt >> 8, mx & 255, mx >> 8]);
+  const c = remoteState;
+  Promise.resolve().then(() => c.properties.writeWithoutResponse ? c.writeValueWithoutResponse(data) : c.writeValue(data))
+    .catch(() => {});                           // Uhr kurz weg: nächster Takt versucht es erneut
 }
 
 function dropHr() {
@@ -893,6 +936,7 @@ function dropHr() {
     if (hrDevice.gatt.connected) hrDevice.gatt.disconnect();
   }
   hrDevice = null; hrChar = null; bpm = null; hrLostAt = 0; hrGapOpen = false;
+  remoteCmd = null; remoteState = null;
 }
 
 function onHrDisconnect() {
@@ -902,7 +946,7 @@ function onHrDisconnect() {
   hrLog('Verbindung getrennt' + (hrReason ? ' (' + hrReason + ')' : '') + ' nach ' + span(now - hrConnectedAt)
     + ' Verbindung, letzter Wert vor ' + span(now - (bpmAt > hrConnectedAt ? bpmAt : hrConnectedAt)));
   hrReason = '';
-  hrChar = null; bpm = null; hrGapOpen = false;
+  hrChar = null; bpm = null; hrGapOpen = false; remoteCmd = null; remoteState = null;
   hrLostAt = now; hrTries = 0;
   status('Puls getrennt, verbinde neu …');
   scheduleHrRetry();
@@ -979,7 +1023,7 @@ async function connectHr() {
   let d;
   hrPicking = true;
   try {
-    d = await navigator.bluetooth.requestDevice({ filters: [{ services: [HR_SERVICE] }] });
+    d = await navigator.bluetooth.requestDevice({ filters: [{ services: [HR_SERVICE] }], optionalServices: [REMOTE_SERVICE] });
   } catch (e) {
     hrPicking = false;
     if (e.name === 'NotFoundError') hrLog('Auswahl abgebrochen');       // eine laufende Neuverbindung geht weiter
@@ -2307,7 +2351,7 @@ takeShared();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => log('Offline-Start nicht verfügbar: ' + e.message));
 // Gleich breite Ziffern sofort laden, sonst springt die Anzeige beim ersten Wechsel einmal um
 if (document.fonts) for (const w of [400, 500, 700]) document.fonts.load(w + ' 1em "HG6 Ziffern"', '0').catch(() => {});
-setInterval(() => { tick(); hrWatch(); render(); }, 500);
+setInterval(() => { tick(); hrWatch(); sendRemoteState(); render(); }, 500);
 render();
 restoreAfterReload(alerted);
 </script>

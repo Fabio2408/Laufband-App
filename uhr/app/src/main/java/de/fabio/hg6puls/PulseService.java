@@ -57,6 +57,10 @@ public class PulseService extends Service implements SensorEventListener {
     static final UUID HR_MEASUREMENT = UUID.fromString("00002a37-0000-1000-8000-00805f9b34fb");
     static final UUID BODY_LOCATION = UUID.fromString("00002a38-0000-1000-8000-00805f9b34fb");
     static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+    // Fernsteuerung: Uhr meldet Tasten (CMD, Notify), Handy schickt den Tacho-Zustand (STATE, Write)
+    static final UUID REMOTE_SERVICE = UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb");
+    static final UUID REMOTE_CMD = UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb");
+    static final UUID REMOTE_STATE = UUID.fromString("0000ffe2-0000-1000-8000-00805f9b34fb");
     static final String CHANNEL = "puls";
     static final String ACTION_STOP = "de.fabio.hg6puls.STOP";
     static final int NOTE_ID = 1;
@@ -73,6 +77,11 @@ public class PulseService extends Service implements SensorEventListener {
     static volatile String state = "";
     static final ArrayDeque<String> log = new ArrayDeque<>();
 
+    // Fernsteuerung: Zustand vom Handy, vom Tacho-Bildschirm gelesen
+    static volatile boolean remotePhone = false, remoteRunning = false, remoteTreadmill = false;
+    static volatile int remoteSpeed = 0, remoteTarget = 0, remoteMax = 600;
+    private static PulseService self;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SensorManager sensors;
     private Sensor hrSensor;
@@ -86,6 +95,10 @@ public class PulseService extends Service implements SensorEventListener {
     private String problem = null;
     private final Set<BluetoothDevice> connected = new HashSet<>();
     private final Set<BluetoothDevice> subscribed = new HashSet<>();
+    private BluetoothGattCharacteristic cmdChar;         // Tasten der Uhr -> Handy
+    private BluetoothGattService remoteSvc;
+    private final Set<BluetoothDevice> cmdSubs = new HashSet<>();   // Handys, die auf Tasten hören
+    private int cmdSeq = 0;
 
     static void note(String msg) {
         String line = new SimpleDateFormat("HH:mm:ss", Locale.GERMANY).format(new Date()) + " " + msg;
@@ -127,6 +140,7 @@ public class PulseService extends Service implements SensorEventListener {
             return START_NOT_STICKY;
         }
         running = true;
+        self = this;
         problem = null;
         note(intent == null ? "Vom System neu gestartet" : "Gestartet");
         PowerManager pm = getSystemService(PowerManager.class);
@@ -232,6 +246,17 @@ public class PulseService extends Service implements SensorEventListener {
                     BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ);
             svc.addCharacteristic(hrChar);
             svc.addCharacteristic(location);
+            // Fernsteuerdienst, wird nach dem Pulsdienst hinzugefügt (ein Dienst zur Zeit)
+            cmdChar = new BluetoothGattCharacteristic(REMOTE_CMD,
+                    BluetoothGattCharacteristic.PROPERTY_NOTIFY, 0);
+            cmdChar.addDescriptor(new BluetoothGattDescriptor(CCCD,
+                    BluetoothGattDescriptor.PERMISSION_READ | BluetoothGattDescriptor.PERMISSION_WRITE));
+            BluetoothGattCharacteristic stateChar = new BluetoothGattCharacteristic(REMOTE_STATE,
+                    BluetoothGattCharacteristic.PROPERTY_WRITE | BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+                    BluetoothGattCharacteristic.PERMISSION_WRITE);
+            remoteSvc = new BluetoothGattService(REMOTE_SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY);
+            remoteSvc.addCharacteristic(cmdChar);
+            remoteSvc.addCharacteristic(stateChar);
             advertiser = adapter.getBluetoothLeAdvertiser();
             server.addService(svc);              // weiter in onServiceAdded
         } catch (SecurityException e) {
@@ -302,8 +327,16 @@ public class PulseService extends Service implements SensorEventListener {
         @Override
         public void onServiceAdded(int status, BluetoothGattService service) {
             handler.post(() -> {
-                note(status == BluetoothGatt.GATT_SUCCESS ? "Pulsdienst bereit" : "Pulsdienst fehlgeschlagen (" + status + ")");
-                advertise();
+                if (HR_SERVICE.equals(service.getUuid())) {
+                    note(status == BluetoothGatt.GATT_SUCCESS ? "Pulsdienst bereit" : "Pulsdienst fehlgeschlagen (" + status + ")");
+                    BluetoothGattServer s = server;
+                    if (s != null && remoteSvc != null) {
+                        try { s.addService(remoteSvc); return; } catch (SecurityException e) { /* dann ohne Fernsteuerung */ }
+                    }
+                    advertise();
+                } else {                                   // Fernsteuerdienst fertig
+                    advertise();
+                }
             });
         }
 
@@ -317,6 +350,8 @@ public class PulseService extends Service implements SensorEventListener {
                     synchronized (subscribed) {
                         connected.remove(device);
                         subscribed.remove(device);
+                        cmdSubs.remove(device);
+                        remotePhone = !cmdSubs.isEmpty();
                     }
                     note("Getrennt (" + device.getAddress() + ", Status " + status + ")");
                     restartAdvertising();
@@ -329,11 +364,15 @@ public class PulseService extends Service implements SensorEventListener {
                                              boolean preparedWrite, boolean responseNeeded, int offset, byte[] value) {
             if (CCCD.equals(descriptor.getUuid())) {
                 boolean on = value != null && value.length > 0 && (value[0] & 1) != 0;
+                boolean cmd = descriptor.getCharacteristic() != null
+                        && REMOTE_CMD.equals(descriptor.getCharacteristic().getUuid());
                 synchronized (subscribed) {
-                    if (on) subscribed.add(device);
-                    else subscribed.remove(device);
+                    Set<BluetoothDevice> set = cmd ? cmdSubs : subscribed;
+                    if (on) set.add(device); else set.remove(device);
+                    if (cmd) remotePhone = !cmdSubs.isEmpty();
                 }
-                handler.post(() -> note(on ? "Empfänger hört zu" : "Empfänger hört nicht mehr zu"));
+                handler.post(() -> note((cmd ? "Fernsteuerung: Handy " : "Puls: Empfänger ")
+                        + (on ? "hört zu" : "hört nicht mehr zu")));
             }
             if (responseNeeded) respond(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, null);
         }
@@ -357,7 +396,53 @@ public class PulseService extends Service implements SensorEventListener {
             if (BODY_LOCATION.equals(c.getUuid())) respond(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, new byte[]{2});   // Handgelenk
             else respond(device, requestId, BluetoothGatt.GATT_READ_NOT_PERMITTED, 0, null);
         }
+
+        // Tacho-Zustand vom Handy: [Flags, Tempo, Ziel, Höchsttempo] je 0,01 km/h
+        @Override
+        public void onCharacteristicWriteRequest(BluetoothDevice device, int requestId, BluetoothGattCharacteristic c,
+                                                 boolean prep, boolean responseNeeded, int offset, byte[] value) {
+            if (REMOTE_STATE.equals(c.getUuid()) && value != null && value.length >= 7) {
+                int flags = value[0] & 0xff;
+                remoteRunning = (flags & 1) != 0;
+                remoteTreadmill = (flags & 2) != 0;
+                remoteSpeed = u16(value, 1);
+                remoteTarget = u16(value, 3);
+                remoteMax = u16(value, 5);
+            }
+            if (responseNeeded) respond(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, null);
+        }
     };
+
+    private static int u16(byte[] v, int i) {
+        return (v[i] & 0xff) | ((v[i + 1] & 0xff) << 8);
+    }
+
+    // Taste von der Uhr an das/die hörenden Handys senden
+    static void sendCommand(int cmd) {
+        PulseService s = self;
+        if (s != null) s.notifyCmd(cmd);
+    }
+
+    private void notifyCmd(int cmd) {
+        BluetoothGattServer s = server;
+        BluetoothGattCharacteristic c = cmdChar;
+        if (s == null || c == null) return;
+        byte[] data = new byte[]{(byte) (++cmdSeq & 0xff), (byte) cmd};
+        List<BluetoothDevice> targets;
+        synchronized (subscribed) { targets = new ArrayList<>(cmdSubs); }
+        for (BluetoothDevice d : targets) {
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    s.notifyCharacteristicChanged(d, c, false, data);
+                } else {
+                    c.setValue(data);
+                    s.notifyCharacteristicChanged(d, c, false);
+                }
+            } catch (RuntimeException e) {
+                note("Taste senden fehlgeschlagen: " + e.getMessage());
+            }
+        }
+    }
 
     private void respond(BluetoothDevice device, int requestId, int status, int offset, byte[] value) {
         try {
@@ -417,7 +502,11 @@ public class PulseService extends Service implements SensorEventListener {
         synchronized (subscribed) {
             connected.clear();
             subscribed.clear();
+            cmdSubs.clear();
+            remotePhone = false;
         }
+        cmdChar = null;
+        remoteSvc = null;
     }
 
     // Bluetooth am Uhr-Handy-Paar aus- und wieder eingeschaltet: Dienst neu aufbauen
@@ -480,8 +569,10 @@ public class PulseService extends Service implements SensorEventListener {
         }
         closeBle();
         if (wake != null && wake.isHeld()) wake.release();
+        if (self == this) self = null;
         bpm = 0;
         links = listeners = 0;
+        remotePhone = remoteRunning = remoteTreadmill = false;
         state = "Gestoppt";
         note("Gestoppt");
         super.onDestroy();
