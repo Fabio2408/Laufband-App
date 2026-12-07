@@ -94,7 +94,7 @@
   #target { display: block; color: var(--text); font-size: 1.25rem; font-weight: 700; }
 
   .metrics { margin: 10px 0 12px; padding: 16px 8px 12px; text-align: center; }
-  .metrics dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; }
+  .metrics dl { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; }
   .metrics dl > div { display: flex; flex-direction: column; align-items: center; }
   .metrics dd { order: 1; }
   .metrics dt { order: 2; }
@@ -327,6 +327,7 @@
             <div><dt>Zeit</dt><dd class="v-time">0:00</dd></div>
             <div><dt>km/h</dt><dd class="v-speed">–</dd></div>
             <div><dt>Strecke</dt><dd class="v-dist">0 m</dd></div>
+            <div><dt>kcal</dt><dd class="v-kcal">0</dd></div>
             <div id="fsHr" hidden><dt>Puls</dt><dd id="fsBpm">–</dd></div>
             <div id="fsProg" hidden><dt id="fsPhase">Programm</dt><dd id="fsLeft">0:00</dd></div>
           </dl>
@@ -393,7 +394,8 @@
       <dl>
       <div><svg class="ico" style="background:var(--cyan)" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg><dt>Zeit</dt><dd id="time">0:00</dd></div>
       <div><svg class="ico" style="background:var(--purple)" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M9 18h6a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6"/></svg><dt>Strecke</dt><dd id="dist">0 m</dd></div>
-      <div><svg class="ico" style="background:var(--green)" viewBox="0 0 24 24" aria-hidden="true"><g fill="#111215" stroke="none"><ellipse cx="7.5" cy="7" rx="3.8" ry="5.2"/><circle cx="7.5" cy="17" r="2.7"/><ellipse cx="16.5" cy="11" rx="3.8" ry="5.2"/><circle cx="16.5" cy="21" r="2.7"/></g></svg><dt>Schritte, ca.</dt><dd id="steps">0</dd></div>
+      <div><svg class="ico" style="background:var(--green)" viewBox="0 0 24 24" aria-hidden="true"><g fill="#111215" stroke="none"><ellipse cx="7.5" cy="7" rx="3.8" ry="5.2"/><circle cx="7.5" cy="17" r="2.7"/><ellipse cx="16.5" cy="11" rx="3.8" ry="5.2"/><circle cx="16.5" cy="21" r="2.7"/></g></svg><dt>Schritte</dt><dd id="steps">0</dd></div>
+      <div><svg class="ico" style="background:#e0533d" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2c1 4-2 5-2 8a3 3 0 0 0 5 2c1 4-2 7-4 7a6 6 0 0 1-5-9c1 4 3 2 3 0 0-3 2-5 3-8z"/></svg><dt>kcal</dt><dd id="kcal">0</dd></div>
       </dl>
       <div class="goal"><span id="goalText">Heute</span><div class="track"><span id="goalBar"></span></div></div>
     </div>
@@ -437,6 +439,10 @@
     <div class="card setting age">
       <div><div class="muted">Alter, für den Pulsvorschlag</div><strong id="ageValue">nicht angegeben</strong><div id="ageHint" class="muted"></div></div>
       <div class="agestep"><button id="ageMinus" aria-label="Jünger">−</button><button id="agePlus" aria-label="Älter">+</button></div>
+    </div>
+    <div class="card setting age">
+      <div><div class="muted">Gewicht, für die Kalorien</div><strong id="weightValue">nicht angegeben</strong><div id="weightHint" class="muted"></div></div>
+      <div class="agestep"><button id="weightMinus" aria-label="Weniger">−</button><button id="weightPlus" aria-label="Mehr">+</button></div>
     </div>
     <div class="card goalset">
       <div class="setting">
@@ -532,7 +538,17 @@ let movingMarkAt = 0;
 let chain = Promise.resolve(), epoch = 0;
 let lastData = '';
 let heightCm = null;
-let sec = 0, meters = 0, steps = 0;
+let sec = 0, meters = 0, steps = 0, kcal = 0;
+// Zeit, Strecke und Kalorien bevorzugt vom Band; ein Reset nach Stopp wird durch Basiswerte überbrückt
+let bandBaseSec = 0, bandBaseM = 0, bandBaseKcal = 0;
+let bandLastElapsed = null, bandLastDist = null, bandLastKcal = null;
+let bandHasTime = false, bandHasDist = false, bandHasKcal = false, bandSync = true;
+function resetBand() {
+  bandBaseSec = bandBaseM = bandBaseKcal = 0;
+  bandLastElapsed = bandLastDist = bandLastKcal = null;
+  bandHasTime = bandHasDist = bandHasKcal = false;
+  bandSync = true;
+}
 let lastTick = Date.now(), lastDataAt = 0;
 
 // Schrittlänge als Anteil der Körpergröße je Tempo in km/h.
@@ -580,6 +596,7 @@ function writeTrainings() {
 function persist() {
   if (trainingId === null || sec < MIN_SAVE) return;
   const entry = { id: trainingId, sec: Math.round(sec), m: Math.round(meters), steps: Math.round(steps), end: Math.round(lastMoveAt || Date.now()) };
+  if (kcal > 0) entry.kcal = Math.round(kcal);
   if (progName) entry.prog = progName;
   if (hrTime >= 30) { entry.hrAvg = Math.round(hrSum / hrTime); entry.hrMax = hrMax; entry.hrSec = Math.round(hrTime); }
   const i = trainings.findIndex(t => t.id === trainingId);
@@ -592,7 +609,8 @@ function persist() {
 function finish() {
   bandGap = null;
   persist();
-  sec = meters = steps = 0;
+  sec = meters = steps = kcal = 0;
+  resetBand();
   trainingId = null;
   program = null; progName = null;
   hrSum = hrTime = hrMax = 0;
@@ -606,7 +624,8 @@ function resumeTraining() {
   try { id = Number(localStorage.getItem(OPEN_KEY)); } catch (e) { return; }
   const t = trainings.find(x => x.id === id);
   if (t && t.end && Date.now() - t.end < NEW_AFTER) {
-    trainingId = t.id; sec = t.sec; meters = t.m; steps = t.steps; lastMoveAt = t.end; lastSavedAt = Date.now();
+    trainingId = t.id; sec = t.sec; meters = t.m; steps = t.steps; kcal = t.kcal || 0; lastMoveAt = t.end; lastSavedAt = Date.now();
+    resetBand();
     progName = t.prog || null;
     hrTime = t.hrSec || 0; hrSum = (t.hrAvg || 0) * hrTime; hrMax = t.hrMax || 0;
     syncAnnouncements();
@@ -674,7 +693,7 @@ function removeTraining(id) {
   if (!confirm('Dieses Training löschen?')) return;
   trainings = trainings.filter(t => t.id !== id);
   if (id === trainingId) {
-    sec = meters = steps = 0; trainingId = null;
+    sec = meters = steps = kcal = 0; resetBand(); trainingId = null;
     try { localStorage.removeItem(OPEN_KEY); } catch (e) { /* ohne Speicher */ }
   }
   writeTrainings();
@@ -712,7 +731,7 @@ function validTraining(t) {
   const ok = (v, top) => Number.isFinite(v) && v >= 0 && v <= top;
   const latest = Date.now() + 864e5;
   return !!t && ok(t.id, latest) && t.id > Date.UTC(2020, 0, 1) && ok(t.sec, 86400) && ok(t.m, 500000)
-    && ok(t.steps, 1e6) && (t.end === undefined || ok(t.end, latest));
+    && ok(t.steps, 1e6) && (t.end === undefined || ok(t.end, latest)) && (t.kcal === undefined || ok(t.kcal, 100000));
 }
 
 async function importTrainings(file) {
@@ -723,6 +742,7 @@ async function importTrainings(file) {
     list = (Array.isArray(data) ? data : data.trainings).filter(validTraining).map(t => {
       const clean = { id: t.id, sec: Math.round(t.sec), m: Math.round(t.m), steps: Math.round(t.steps) };
       if (t.end !== undefined) clean.end = t.end;
+      if (Number.isFinite(t.kcal) && t.kcal >= 0 && t.kcal <= 100000) clean.kcal = Math.round(t.kcal);
       if (typeof t.prog === 'string' && t.prog.length <= 40) clean.prog = t.prog;
       if ([t.hrAvg, t.hrMax, t.hrSec].every(Number.isFinite) && t.hrAvg >= 25 && t.hrMax <= 250 && t.hrSec <= 86400) {
         clean.hrAvg = Math.round(t.hrAvg); clean.hrMax = Math.round(t.hrMax); clean.hrSec = Math.round(t.hrSec);
@@ -1318,6 +1338,22 @@ const ZONE_FIELDS = [   // Schlüssel, Bezeichnung, Schritt, Minimum, Maximum
 let zoneCfg = { lo: 120, hi: 130, dur: 30, warm: 3.5, warmMin: 2, cap: 6 };
 const AGE_KEY = 'hg6.alter';
 let age = null;
+const WEIGHT_KEY = 'hg6.gewicht';
+let weightKg = 0;                                       // 0 = nicht angegeben; nur für die Kalorien-Schätzung, wenn das Band keine liefert
+function metFor(kmh) {                                   // grobe MET-Schätzung nach Tempo (ACSM-nah)
+  const vmin = kmh * 1000 / 60;                          // m/min
+  const vo2 = kmh < 7 ? 3.5 + 0.1 * vmin : 3.5 + 0.2 * vmin;
+  return vo2 / 3.5;
+}
+function showWeight() {
+  $('weightValue').textContent = weightKg ? weightKg + ' kg' : 'nicht angegeben';
+  $('weightHint').textContent = weightKg ? '' : 'nur nötig, falls das Band keine Kalorien meldet';
+}
+function changeWeight(dir) {
+  weightKg = weightKg ? Math.min(200, Math.max(30, weightKg + dir)) : 75;
+  try { localStorage.setItem(WEIGHT_KEY, weightKg); } catch (e) { /* nur für diese Sitzung */ }
+  showWeight();
+}
 const hrMaxGuess = () => 220 - age;                      // Faustformel, nur grob
 function zoneSuggestion() {
   if (!age) return null;
@@ -1703,9 +1739,10 @@ function tick() {
   if (trainingId !== null && now - lastMoveAt > NEW_AFTER) finish();
   if (trainingId === null) trainingId = now;
   const m = actual / 3.6 * dt;
-  sec += dt;
-  meters += m;
+  if (!bandHasTime) sec += dt;                 // Zeit/Strecke vom Band haben Vorrang, sonst selbst zählen
+  if (!bandHasDist) meters += m;
   if (heightCm) steps += m / stepLength(actual, heightCm);
+  if (!bandHasKcal && weightKg) kcal += metFor(actual) * weightKg / 3600 * dt;
   if (bpmFresh()) { hrSum += bpm * dt; hrTime += dt; hrMax = Math.max(hrMax, bpm); }
   wasMoving = true;
   lastMoveAt = now;
@@ -1971,6 +2008,7 @@ function render() {
   $('time').textContent = clock(sec);
   setDistance($('dist'), meters);
   $('steps').textContent = Math.round(steps).toLocaleString('de-DE');
+  $('kcal').textContent = Math.round(kcal).toLocaleString('de-DE');
   const today = dayAmount(dayStart());
   $('goalText').textContent = 'Heute ' + goalText(today);
   $('goalBar').style.width = Math.min(100, 100 * today / goal.value).toFixed(1) + '%';
@@ -1996,6 +2034,7 @@ function render() {
     for (const e of document.querySelectorAll('.v-target')) e.textContent = fmt(target);
     for (const e of document.querySelectorAll('.v-time')) e.textContent = clock(sec);
     for (const e of document.querySelectorAll('.v-dist')) setDistance(e, meters);
+    for (const e of document.querySelectorAll('.v-kcal')) e.textContent = Math.round(kcal).toLocaleString('de-DE');
   }
 }
 
@@ -2017,27 +2056,77 @@ function onResponse(e) {
   const v = e.target.value;
   log('< Antwort ' + hex(v));
   if (v.byteLength >= 3 && v.getUint8(0) === 0x80 && v.getUint8(2) !== 1) {
-    status('Band meldet: ' + (RESULTS[v.getUint8(2)] || 'Fehler ' + v.getUint8(2)), true);
+    // Pause nicht unterstützt: zur Sicherheit sofort richtig stoppen, damit das Band wirklich anhält
+    if (v.getUint8(1) === 0x08 && stopped) {
+      send([0x08, 0x01], true);
+      status('Band kann nicht pausieren, wurde gestoppt. Es beginnt wieder bei 0.', true);
+    } else {
+      status('Band meldet: ' + (RESULTS[v.getUint8(2)] || 'Fehler ' + v.getUint8(2)), true);
+    }
   }
+}
+
+// FTMS-Laufbanddaten: variable Felder je nach Flags. Wir lesen Tempo, Strecke, Kalorien und Zeit.
+function parseTreadmill(v) {
+  const out = {};
+  if (v.byteLength < 2) return out;
+  const flags = v.getUint16(0, true);
+  let o = 2;
+  const need = n => o + n <= v.byteLength;
+  if ((flags & 0x001) === 0) { if (!need(2)) return out; out.kmh = v.getUint16(o, true) / 100; o += 2; }   // aktuelles Tempo
+  if (flags & 0x002) o += 2;                                     // Durchschnittstempo
+  if (flags & 0x004) { if (!need(3)) return out; out.dist = v.getUint8(o) | (v.getUint8(o + 1) << 8) | (v.getUint8(o + 2) << 16); o += 3; }   // Strecke (m)
+  if (flags & 0x008) o += 4;                                     // Neigung + Rampenwinkel
+  if (flags & 0x010) o += 4;                                     // Höhengewinn
+  if (flags & 0x020) o += 1;                                     // Momentan-Pace
+  if (flags & 0x040) o += 1;                                     // Durchschnitts-Pace
+  if (flags & 0x080) { if (!need(5)) return out; out.kcal = v.getUint16(o, true); o += 5; }   // Gesamtenergie (+ pro Stunde + pro Minute)
+  if (flags & 0x100) o += 1;                                     // Herzfrequenz
+  if (flags & 0x200) o += 1;                                     // Metabolisches Äquivalent
+  if (flags & 0x400) { if (!need(2)) return out; out.elapsed = v.getUint16(o, true); }        // vergangene Zeit (s)
+  return out;
+}
+
+// Zeit, Strecke und Kalorien vom Band übernehmen; Segmentwechsel (Reset nach Stopp) über Basiswerte überbrücken
+function applyBandMetrics(d) {
+  if (d.elapsed !== undefined) {
+    if (bandSync) bandBaseSec = Math.max(0, sec - d.elapsed);
+    else if (bandLastElapsed !== null && d.elapsed + 2 < bandLastElapsed) bandBaseSec += bandLastElapsed;
+    bandLastElapsed = d.elapsed; bandHasTime = true;
+    sec = bandBaseSec + d.elapsed;
+  }
+  if (d.dist !== undefined) {
+    if (bandSync) bandBaseM = Math.max(0, meters - d.dist);
+    else if (bandLastDist !== null && d.dist + 5 < bandLastDist) bandBaseM += bandLastDist;
+    bandLastDist = d.dist; bandHasDist = true;
+    meters = bandBaseM + d.dist;
+  }
+  if (d.kcal !== undefined && d.kcal >= 0) {
+    if (bandSync) bandBaseKcal = Math.max(0, kcal - d.kcal);
+    else if (bandLastKcal !== null && d.kcal + 1 < bandLastKcal) bandBaseKcal += bandLastKcal;
+    bandLastKcal = d.kcal; bandHasKcal = true;
+    kcal = bandBaseKcal + d.kcal;
+  }
+  if (d.elapsed !== undefined || d.dist !== undefined || d.kcal !== undefined) bandSync = false;
 }
 
 function onData(e) {
   const v = e.target.value;
   const h = hex(v);
   if (h !== lastData) { log('< Daten ' + h); lastData = h; }
-  // Flag-Bit 0 = 0 bedeutet: aktuelle Geschwindigkeit ist enthalten
-  if (v.byteLength >= 4 && (v.getUint16(0, true) & 1) === 0) {
-    tick();                                   // Zeit bis hierher mit dem bisherigen Tempo
-    lastDataAt = Date.now();
-    const kmh = v.getUint16(2, true) / 100;
-    if (kmh === 0) stopped = false;
-    // Steigt das Tempo wieder (nicht direkt beim Ausrollen), gilt die Stopp-Meldung nicht mehr
-    if (kmh === 0 || (kmh > actual && Date.now() - haltAt > 3000)) haltAt = 0;
-    if (bandGap) bridgeGap(kmh);
-    actual = kmh;
-    hasData = true;
-    render();
-  }
+  const d = parseTreadmill(v);
+  if (d.kmh === undefined) return;             // ohne aktuelles Tempo ignorieren
+  tick();                                      // Zeit bis hierher mit dem bisherigen Tempo
+  lastDataAt = Date.now();
+  const kmh = d.kmh;
+  if (kmh === 0) stopped = false;
+  // Steigt das Tempo wieder (nicht direkt beim Ausrollen), gilt die Stopp-Meldung nicht mehr
+  if (kmh === 0 || (kmh > actual && Date.now() - haltAt > 3000)) haltAt = 0;
+  if (bandGap) bridgeGap(kmh);
+  actual = kmh;
+  applyBandMetrics(d);
+  hasData = true;
+  render();
 }
 
 function onMachineStatus(e) {
@@ -2184,8 +2273,8 @@ function bridgeGap(kmh) {
     return;
   }
   const v = Math.min(g.kmh, kmh), m = v / 3.6 * gap;
-  sec += gap;
-  meters += m;
+  if (!bandHasTime) sec += gap;                // zählt das Band Zeit/Strecke selbst, deckt es die Lücke schon ab
+  if (!bandHasDist) meters += m;
   if (heightCm) steps += m / stepLength(v, heightCm);
   lastMoveAt = Date.now();
   persist();
@@ -2218,7 +2307,7 @@ function stop() {
   stopped = true; startedAt = 0; target = null; haltAt = 0;
   pauseProgram();
   render();
-  send([0x08, 0x01], true);
+  send([0x08, 0x02], true);                // Pause statt Stopp: das Band soll fortsetzen, nicht bei 0 neu beginnen
 }
 
 function setSpeed(kmh) {
@@ -2244,6 +2333,8 @@ $('hrCopy').onclick = copyHrLog;
 $('muteBtn').onclick = () => setMuted(!muted);
 $('ageMinus').onclick = () => changeAge(-1);
 $('agePlus').onclick = () => changeAge(1);
+$('weightMinus').onclick = () => changeWeight(-1);
+$('weightPlus').onclick = () => changeWeight(1);
 $('hrConnect').onclick = () => {
   if (!hrChar && !hrDevice) { connectHr(); return; }
   hrLog(hrChar ? 'vom Nutzer getrennt' : 'Neuverbindung vom Nutzer abgebrochen');
@@ -2311,6 +2402,7 @@ $('edit').onclick = () => { pauseVideo(); $('height').value = heightCm; $('heigh
 for (const v of VIEWS) $('tab' + v).onclick = () => { showHeight(); showTab(v); render(); };
 $('clear').onclick = () => {
   const saved = sec >= MIN_SAVE;
+  if (control) send([0x08, 0x01], true);   // Beenden stoppt das Band ganz (Reset), nicht nur Pause
   finish();
   status(saved ? 'Training gespeichert' : 'Zu kurz zum Speichern (unter 30 Sekunden)');
   render();
@@ -2330,7 +2422,9 @@ try { const v = localStorage.getItem(VOICE_KEY); if (['aus', '5min', '1km'].incl
 loadGoal();
 loadCustom();
 try { const a = Number(localStorage.getItem(AGE_KEY)); if (a >= 15 && a <= 90) age = a; } catch (e) { /* ohne Alter */ }
+try { const w = Number(localStorage.getItem(WEIGHT_KEY)); if (w >= 30 && w <= 200) weightKg = w; } catch (e) { /* ohne Gewicht */ }
 showAge();
+showWeight();
 try { hrKnown = localStorage.getItem(HR_KEY) === '1'; muted = localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { /* ohne Speicher */ }
 showGoal();
 showVoice();
