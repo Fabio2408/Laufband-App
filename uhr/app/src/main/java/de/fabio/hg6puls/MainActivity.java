@@ -107,13 +107,7 @@ public class MainActivity extends Activity {
         Button remote = new Button(this);
         remote.setAllCaps(false);
         remote.setText("AS20 Fernbedienung · Test");
-        remote.setOnClickListener(v -> {
-            if (PulseService.running) {
-                android.widget.Toast.makeText(this, "Bitte zuerst Puls stoppen", android.widget.Toast.LENGTH_SHORT).show();
-            } else {
-                startActivity(new Intent(this, RemoteActivity.class));
-            }
-        });
+        remote.setOnClickListener(v -> startActivity(new Intent(this, RemoteActivity.class)));
         all.addView(remote);
 
         String version = "";
@@ -177,7 +171,7 @@ public class MainActivity extends Activity {
         logView.setText(String.join("\n", PulseService.lines(30)));
         String name = btName();
         nameView.setText(name == null ? "" : "Bluetooth-Name: " + name);
-        renameButton.setVisibility(name != null && !ORIGINAL_NAME.equals(name) ? android.view.View.VISIBLE : android.view.View.GONE);
+        renameButton.setVisibility(!PulseService.serviceAlive && name != null && !ORIGINAL_NAME.equals(name) ? android.view.View.VISIBLE : android.view.View.GONE);
     }
 
     private BluetoothAdapter adapter() {
@@ -196,6 +190,7 @@ public class MainActivity extends Activity {
 
     // Bluetooth-Namen der Uhr auf den ursprünglichen Namen zurücksetzen
     private void resetName() {
+        if (PulseService.serviceAlive) return;
         if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_CONNECT)) {
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 2);
             return;
@@ -213,7 +208,7 @@ public class MainActivity extends Activity {
     private void toggle() {
         hint = null;
         if (PulseService.running) {
-            stopService(new Intent(this, PulseService.class));
+            startService(new Intent(this, PulseService.class).setAction(PulseService.ACTION_PULSE_OFF));
             handler.postDelayed(this::show, 200);
             return;
         }
