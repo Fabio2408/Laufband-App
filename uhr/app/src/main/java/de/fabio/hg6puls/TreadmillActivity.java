@@ -64,12 +64,12 @@ public class TreadmillActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         minus = round("−");
-        minus.setOnClickListener(v -> PulseService.sendCommand(CMD_DOWN));
+        minus.setOnClickListener(v -> WatchMode.sendCommand(this,CMD_DOWN));
         root.addView(minus, new FrameLayout.LayoutParams(
                 Math.round(w * 0.17f), Math.round(w * 0.17f), Gravity.START | Gravity.CENTER_VERTICAL));
 
         plus = round("+");
-        plus.setOnClickListener(v -> PulseService.sendCommand(CMD_UP));
+        plus.setOnClickListener(v -> WatchMode.sendCommand(this,CMD_UP));
         root.addView(plus, new FrameLayout.LayoutParams(
                 Math.round(w * 0.17f), Math.round(w * 0.17f), Gravity.END | Gravity.CENTER_VERTICAL));
 
@@ -78,7 +78,7 @@ public class TreadmillActivity extends Activity {
         startStop.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         startStop.setTextColor(0xFFFFFFFF);
         startStop.setMinWidth(Math.round(w * 0.42f));
-        startStop.setOnClickListener(v -> PulseService.sendCommand(PulseService.remoteRunning ? CMD_STOP : CMD_START));
+        startStop.setOnClickListener(v -> WatchMode.sendCommand(this,WatchMode.remoteRunning(this) ? CMD_STOP : CMD_START));
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -152,9 +152,9 @@ public class TreadmillActivity extends Activity {
     }
 
     private void ensureService() {
-        if (!PulseService.running) {
+        if (!WatchMode.running(this)) {
             try {
-                startForegroundService(new Intent(this, PulseService.class));
+                WatchMode.startPulse(this);
             } catch (RuntimeException e) { /* dann zeigt der Status, dass es nicht läuft */ }
         }
     }
@@ -172,15 +172,15 @@ public class TreadmillActivity extends Activity {
     }
 
     private void render() {
-        boolean phone = PulseService.remotePhone;
-        boolean band = phone && PulseService.remoteTreadmill;
-        boolean run = band && PulseService.remoteRunning;
+        boolean phone = WatchMode.remotePhone(this);
+        boolean band = phone && WatchMode.remoteTreadmill(this);
+        boolean run = band && WatchMode.remoteRunning(this);
 
-        gauge.set(PulseService.remoteSpeed, PulseService.remoteMax, band);
+        gauge.set(WatchMode.remoteSpeed(this), WatchMode.remoteMax(this), band);
         noteView.setText(!phone ? "Im Handy den Puls verbinden, dann steuert die Uhr."
                 : !band ? "Handy nicht mit dem Laufband verbunden."
                 : "Verbunden");
-        targetView.setText(run ? "Ziel " + fmt(PulseService.remoteTarget) + " km/h" : "");
+        targetView.setText(run ? "Ziel " + fmt(WatchMode.remoteTarget(this)) + " km/h" : "");
 
         startStop.setText(run ? "Stopp" : "Start");
         GradientDrawable bg = new GradientDrawable();

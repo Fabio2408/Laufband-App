@@ -48,6 +48,9 @@
             android:label="Laufband"
             android:launchMode="singleTask" />
 
+        <activity android:name=".RemoteActivity" android:exported="false" />
+        <service android:name=".CombinedPulseService" android:exported="false" android:foregroundServiceType="health|connectedDevice" />
+
         <service
             android:name=".PulseService"
             android:exported="false"

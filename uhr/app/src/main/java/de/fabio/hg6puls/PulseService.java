@@ -127,6 +127,7 @@ public class PulseService extends Service implements SensorEventListener {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (WatchMode.combined(this) || CombinedPulseService.serviceAlive) { stopSelf(); return START_NOT_STICKY; }
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopSelf();
             return START_NOT_STICKY;
@@ -224,6 +225,7 @@ public class PulseService extends Service implements SensorEventListener {
     // ---------- Bluetooth: Pulsgurt nach Standard ----------
 
     private void startBle() {
+        if (!WatchMode.restoreStandardName(this)) { problem = "Uhrname nicht wiederhergestellt"; note(problem); return; }
         bm = getSystemService(BluetoothManager.class);
         BluetoothAdapter adapter = bm == null ? null : bm.getAdapter();
         if (adapter == null || !adapter.isEnabled()) {

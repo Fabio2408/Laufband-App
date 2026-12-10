@@ -30,7 +30,8 @@ public class MainActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView bpmView, stateView, logView;
-    private Button button, renameButton;
+    private Button button, renameButton, modeButton, remoteButton, tachoButton;
+    private TextView modeLabel;
     private TextView nameView;
     private String hint = null;
 
@@ -61,6 +62,7 @@ public class MainActivity extends Activity {
         button.setOnClickListener(v -> toggle());
 
         Button tacho = new Button(this);
+        tachoButton = tacho;
         tacho.setAllCaps(false);
         tacho.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         tacho.setTextColor(0xFFFFFFFF);
@@ -76,6 +78,8 @@ public class MainActivity extends Activity {
         top.addView(stateView);
         top.addView(button);
         top.addView(tacho);
+        modeLabel = text("", 12, 0xFF9AA4B2);
+        top.addView(modeLabel);
 
         logView = text("", 10, 0xFF7F8A99);
         logView.setGravity(Gravity.START);
@@ -104,6 +108,26 @@ public class MainActivity extends Activity {
         nameBox.addView(nameView);
         nameBox.addView(renameButton);
         all.addView(nameBox);
+        modeButton = new Button(this);
+        modeButton.setAllCaps(false);
+        modeButton.setOnClickListener(v -> {
+            boolean next = !WatchMode.combined(this);
+            new android.app.AlertDialog.Builder(this)
+                .setTitle(next ? "Kombinationsmodus" : "Standardmodus")
+                .setMessage("Bluetooth wird getrennt. Nur bei stillstehendem Laufband wechseln. Danach die gewünschten Funktionen neu starten.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Wechseln", (dialog, which) -> {
+                    hint=null; WatchMode.change(this,next); show();
+                }).show();
+        });
+        all.addView(modeButton);
+        remoteButton = new Button(this);
+        remoteButton.setAllCaps(false);
+        remoteButton.setText("AS20 Fernbedienung");
+        remoteButton.setOnClickListener(v -> {
+            if(WatchMode.combined(this) && !WatchMode.switching) startActivity(new Intent(this,RemoteActivity.class));
+        });
+        all.addView(remoteButton);
 
         String version = "";
         try {
@@ -136,6 +160,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if(!WatchMode.combined(this) && !WatchMode.anyActive() && !WatchMode.switching && (Build.VERSION.SDK_INT<31 || granted(Manifest.permission.BLUETOOTH_CONNECT))) WatchMode.restoreStandardName(this);
         handler.post(refresh);
     }
 
@@ -154,19 +179,28 @@ public class MainActivity extends Activity {
     };
 
     private void show() {
-        boolean on = PulseService.running;
-        boolean fresh = PulseService.bpm > 0 && System.currentTimeMillis() - PulseService.bpmAt < PulseService.STALE_MS;
-        bpmView.setText(on && fresh && PulseService.contact ? String.valueOf(PulseService.bpm) : "–");
-        stateView.setText(hint != null ? hint : on ? PulseService.state : "Tippe auf Start, um den Puls zu senden.");
+        boolean on = WatchMode.running(this);
+        boolean combo = WatchMode.combined(this);
+        boolean changing = WatchMode.switching;
+        modeLabel.setText(combo ? "Modus: Puls + AS20" : "Modus: Standard");
+        modeButton.setText(changing ? "Bluetooth wird getrennt …" : combo ? "Zum Standardmodus" : "Zum Kombinationsmodus");
+        modeButton.setEnabled(!changing);
+        button.setEnabled(!changing);
+        tachoButton.setEnabled(!changing);
+        remoteButton.setVisibility(combo ? android.view.View.VISIBLE : android.view.View.GONE);
+        remoteButton.setEnabled(!changing);
+        boolean fresh = WatchMode.bpm(this) > 0 && System.currentTimeMillis() - WatchMode.bpmAt(this) < PulseService.STALE_MS;
+        bpmView.setText(on && fresh && WatchMode.contact(this) ? String.valueOf(WatchMode.bpm(this)) : "–");
+        stateView.setText(hint != null ? hint : on ? WatchMode.state(this) : "Tippe auf Start, um den Puls zu senden.");
         button.setText(on ? "Stopp" : "Start");
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(24));
         bg.setColor(on ? 0xFFC62828 : 0xFF2E7D32);
         button.setBackground(bg);
-        logView.setText(String.join("\n", PulseService.lines(30)));
+        logView.setText(String.join("\n", WatchMode.lines(this,30)));
         String name = btName();
         nameView.setText(name == null ? "" : "Bluetooth-Name: " + name);
-        renameButton.setVisibility(name != null && !ORIGINAL_NAME.equals(name) ? android.view.View.VISIBLE : android.view.View.GONE);
+        renameButton.setVisibility(!WatchMode.anyActive() && !changing && name != null && !ORIGINAL_NAME.equals(name) ? android.view.View.VISIBLE : android.view.View.GONE);
     }
 
     private BluetoothAdapter adapter() {
@@ -185,6 +219,7 @@ public class MainActivity extends Activity {
 
     // Bluetooth-Namen der Uhr auf den ursprünglichen Namen zurücksetzen
     private void resetName() {
+        if(WatchMode.anyActive() || WatchMode.switching) return;
         if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_CONNECT)) {
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 2);
             return;
@@ -200,9 +235,10 @@ public class MainActivity extends Activity {
     }
 
     private void toggle() {
+        if(WatchMode.switching) return;
         hint = null;
-        if (PulseService.running) {
-            stopService(new Intent(this, PulseService.class));
+        if (WatchMode.running(this)) {
+            WatchMode.stopPulse(this);
             handler.postDelayed(this::show, 200);
             return;
         }
@@ -215,7 +251,7 @@ public class MainActivity extends Activity {
     }
 
     private void start() {
-        startForegroundService(new Intent(this, PulseService.class));
+        WatchMode.startPulse(this);
         handler.postDelayed(this::show, 300);
     }
 
