@@ -28,6 +28,9 @@ final class WatchMode {
     static int remoteSpeed(Context c) {return combined(c)?CombinedPulseService.remoteSpeed:PulseService.remoteSpeed;}
     static int remoteTarget(Context c) {return combined(c)?CombinedPulseService.remoteTarget:PulseService.remoteTarget;}
     static int remoteMax(Context c) {return combined(c)?CombinedPulseService.remoteMax:PulseService.remoteMax;}
+    static void showing(Context c,Class<?> screen) {
+        if(combined(c)) CombinedPulseService.showing(screen); else PulseService.showing(screen);
+    }
     static void sendCommand(Context c,int cmd) {
         if(switching) return;
         if(combined(c)) CombinedPulseService.sendCommand(cmd); else PulseService.sendCommand(cmd);

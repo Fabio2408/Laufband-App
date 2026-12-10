@@ -1,7 +1,6 @@
 package de.fabio.hg6puls;
 
 import android.Manifest;
-import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -21,6 +20,8 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import androidx.activity.ComponentActivity;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,16 +30,20 @@ import java.util.List;
  * Die Uhr baut KEINE eigene Verbindung zum Laufband auf. Stattdessen meldet sie Tastendrücke
  * über den Fernsteuerkanal an die Handy-App (die schon mit Band und Uhr verbunden ist),
  * und die Handy-App schickt den aktuellen Tacho-Zustand zurück. So muss die Uhr das Band nicht finden.
+ * Arm unten: gedimmter Tacho mit Tempo und Puls, statt zum Ziffernblatt zu wechseln.
  */
-public class TreadmillActivity extends Activity {
+public class TreadmillActivity extends ComponentActivity implements Ambient.Screen {
     // Befehle an das Handy
     static final int CMD_START = 1, CMD_STOP = 2, CMD_UP = 3, CMD_DOWN = 4;
+    static final int NAVY = 0xFF0B1A33;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private FrameLayout root;
     private GaugeView gauge;
     private TextView noteView, targetView;
     private Button minus, plus, startStop;
     private boolean polling = false;
+    private boolean ambient = false;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -46,8 +51,8 @@ public class TreadmillActivity extends Activity {
         int w = getResources().getDisplayMetrics().widthPixels;
         int pad = Math.round(w * 0.06f);
 
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF0B1A33);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(NAVY);
 
         gauge = new GaugeView(this);
         root.addView(gauge, new FrameLayout.LayoutParams(
@@ -86,6 +91,28 @@ public class TreadmillActivity extends Activity {
         root.addView(startStop, sp);
 
         setContentView(root);
+        Ambient.attach(this, this);
+    }
+
+    @Override
+    public void ambient(boolean on) {
+        ambient = on;
+        int show = on ? View.GONE : View.VISIBLE;
+        minus.setVisibility(show);
+        plus.setVisibility(show);
+        startStop.setVisibility(show);
+        noteView.setVisibility(show);
+        root.setBackgroundColor(on ? 0xFF000000 : NAVY);
+        targetView.setTextColor(on ? 0xFF8C8C8C : 0xFFC9D1DC);
+        gauge.setAmbient(on);
+        if (!on) Ambient.unshift(root);
+        render();
+    }
+
+    @Override
+    public void ambientTick() {
+        Ambient.shift(root);
+        render();
     }
 
     private TextView label(int sp, int color) {
@@ -117,6 +144,7 @@ public class TreadmillActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        WatchMode.showing(this,TreadmillActivity.class);
         // Der Fernsteuerkanal lebt im Puls-Dienst: der muss laufen, damit das Handy die Uhr findet
         String[] need = missing();
         if (need.length > 0) {
@@ -125,6 +153,7 @@ public class TreadmillActivity extends Activity {
             ensureService();
         }
         polling = true;
+        handler.removeCallbacks(poll);
         handler.post(poll);
     }
 
@@ -163,7 +192,7 @@ public class TreadmillActivity extends Activity {
         @Override
         public void run() {
             render();
-            if (polling) handler.postDelayed(this, 500);
+            if (polling) handler.postDelayed(this, ambient ? 2000 : 500);   // gedimmt seltener
         }
     };
 
@@ -177,6 +206,13 @@ public class TreadmillActivity extends Activity {
         boolean run = band && WatchMode.remoteRunning(this);
 
         gauge.set(WatchMode.remoteSpeed(this), WatchMode.remoteMax(this), band);
+        if (ambient) {
+            // Gedimmt: unter dem Tempo nur der Puls
+            boolean fresh = WatchMode.contact(this) && WatchMode.bpm(this) > 0
+                    && System.currentTimeMillis() - WatchMode.bpmAt(this) < PulseService.STALE_MS;
+            targetView.setText(fresh ? "♥ " + WatchMode.bpm(this) : "");
+            return;
+        }
         noteView.setText(!phone ? "Im Handy den Puls verbinden, dann steuert die Uhr."
                 : !band ? "Handy nicht mit dem Laufband verbunden."
                 : "Verbunden");
@@ -227,11 +263,24 @@ public class TreadmillActivity extends Activity {
             invalidate();
         }
 
+        private boolean dim = false;
+
+        /** Gedimmt: dünne graue Linien und graue Zahl, schont Akku und Display. */
+        void setAmbient(boolean on) {
+            dim = on;
+            track.setColor(on ? 0xFF2A2A2A : 0xFF26324A);
+            arc.setColor(on ? 0xFF8C8C8C : 0xFF35E4FF);
+            num.setColor(on ? 0xFFB4B4B4 : 0xFFFFFFFF);
+            num.setTypeface(Typeface.create("sans-serif-condensed", on ? Typeface.NORMAL : Typeface.BOLD));
+            unit.setColor(on ? 0xFF6E6E6E : 0xFF9AA4B2);
+            invalidate();
+        }
+
         @Override
         protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
             float size = Math.min(w, h);
-            float stroke = size * 0.07f;
+            float stroke = size * (dim ? 0.035f : 0.07f);
             track.setStrokeWidth(stroke);
             arc.setStrokeWidth(stroke);
             float r = size / 2f - stroke;

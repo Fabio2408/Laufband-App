@@ -49,3 +49,19 @@ android {
         abortOnError false
     }
 }
+
+dependencies {
+    // Always-On: gedimmte Ansicht statt Ziffernblatt, und eine laufende Aktivität,
+    // damit Wear OS die App während des Trainings nicht ausblendet
+    implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.wear:wear:1.3.0'
+    implementation 'androidx.wear:wear-ongoing:1.0.0'
+
+    // Ältere Bibliotheken bringen kotlin-stdlib-jdk7/jdk8 1.6 mit; seit 1.8 stecken die in kotlin-stdlib.
+    // Auf dieselbe Version angleichen, sonst gibt es doppelte Klassen.
+    constraints {
+        implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22'
+        implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+    }
+}

@@ -27,7 +27,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
-import android.graphics.drawable.Icon;
+import androidx.core.app.NotificationCompat;
+import androidx.wear.ongoing.OngoingActivity;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -245,22 +246,61 @@ public class CombinedPulseService extends Service implements SensorEventListener
         return as20Enabled ? START_NOT_STICKY : START_STICKY;
     }
 
-    private void goForeground() {
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Puls und AS20", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent open = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+    // Bildschirm, zu dem die laufende Aktivität zurückführt (Puls oder Tacho)
+    static volatile Class<?> screen = MainActivity.class;
+
+    /** Vom gerade sichtbaren Bildschirm aufgerufen, damit die laufende Aktivität dorthin zurückführt. */
+    static void showing(Class<?> s) {
+        if (screen == s) return;
+        screen = s;
+        CombinedPulseService svc = self;
+        if (svc != null) svc.handler.post(svc::refreshNotification);
+    }
+
+    private Notification buildNotification() {
+        Class<?> target = screen;
+        Intent back = new Intent(this, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // Wie vom Startbildschirm: holt die laufende App nach vorn, ohne sie neu aufzubauen
+        if (target == MainActivity.class) back.setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        PendingIntent open = PendingIntent.getActivity(this, 0, back,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, CombinedPulseService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, CHANNEL)
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_heart)
                 .setContentTitle("HG6 Puls")
                 .setContentText(running && as20Enabled ? "Puls + AS20 aktiv" : as20Enabled ? "AS20 aktiv" : "Sendet deinen Puls")
                 .setOngoing(true)
-                .setCategory(Notification.CATEGORY_SERVICE)
+                .setCategory(NotificationCompat.CATEGORY_WORKOUT)
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder((Icon) null, "Alles stoppen", stop).build())
-                .build();
+                .addAction(0, "Alles stoppen", stop);
+        // Laufende Aktivität (ab Wear OS 5): hält die App während des Trainings sichtbar, statt nach
+        // einer Weile zum Ziffernblatt zu wechseln. Auf dem Ziffernblatt erscheint ein Herz, das zurückführt.
+        try {
+            new OngoingActivity.Builder(getApplicationContext(), NOTE_ID, b)
+                    .setStaticIcon(R.drawable.ic_heart)
+                    .setTouchIntent(open)
+                    .build()
+                    .apply(getApplicationContext());
+        } catch (RuntimeException e) {
+            note("Laufende Aktivität nicht möglich: " + e.getMessage());
+        }
+        return b.build();
+    }
+
+    private void refreshNotification() {
+        if (!serviceAlive) return;
+        try {
+            getSystemService(NotificationManager.class).notify(NOTE_ID, buildNotification());
+        } catch (RuntimeException e) {
+            note("Hinweis aktualisieren fehlgeschlagen: " + e.getMessage());
+        }
+    }
+
+    private void goForeground() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Puls und AS20", NotificationManager.IMPORTANCE_LOW));
+        Notification n = buildNotification();
         int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
         if (running && Build.VERSION.SDK_INT >= 34) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH;
         try {

@@ -51,7 +51,7 @@ public class RemoteActivity extends Activity {
         TextView t=new TextView(this);t.setGravity(Gravity.CENTER);box.addView(t);return t;
     }
 
-    @Override protected void onResume() {super.onResume();if(!WatchMode.combined(this) || WatchMode.switching) {finish();return;}visible=true;ui.post(poll);}
+    @Override protected void onResume() {super.onResume();if(!WatchMode.combined(this) || WatchMode.switching) {finish();return;}visible=true;WatchMode.showing(this, RemoteActivity.class);ui.post(poll);}
     @Override protected void onPause() {visible=false;ui.removeCallbacks(poll);super.onPause();}
     private final Runnable poll=new Runnable() {
         @Override public void run() {render();if(visible) ui.postDelayed(this,400);}

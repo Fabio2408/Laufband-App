@@ -1,7 +1,9 @@
 package de.fabio.hg6puls;
 
 import android.Manifest;
-import android.app.Activity;
+import androidx.activity.ComponentActivity;
+import android.view.View;
+import android.widget.FrameLayout;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.content.Intent;
@@ -23,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Ein Bildschirm: Puls, Zustand, Start/Stopp und darunter das Protokoll. */
-public class MainActivity extends Activity {
+public class MainActivity extends ComponentActivity implements Ambient.Screen {
     static final String READ_HEART_RATE = "android.permission.health.READ_HEART_RATE";
     // Ursprünglicher Bluetooth-Name dieser Uhr; eine andere App hatte ihn auf „CyferBLETX_303“ geändert
     static final String ORIGINAL_NAME = "Galaxy Watch8 (3KAX)";
@@ -34,6 +36,13 @@ public class MainActivity extends Activity {
     private TextView modeLabel;
     private TextView nameView;
     private String hint = null;
+    // Gedimmte Ansicht (Always-On)
+    private ScrollView scroll;
+    private LinearLayout ambientBox;
+    private TextView ambientBpm, ambientState;
+    private boolean ambient = false;
+
+
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -138,10 +147,46 @@ public class MainActivity extends Activity {
         all.addView(text("Protokoll" + version, 11, 0xFF9AA4B2));
         all.addView(logView);
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setBackgroundColor(0xFF000000);
         scroll.addView(all);
-        setContentView(scroll);
+
+        // Gedimmte Ansicht: nur Puls und Zustand, grau auf Schwarz, ohne Tasten
+        ambientBox = new LinearLayout(this);
+        ambientBox.setOrientation(LinearLayout.VERTICAL);
+        ambientBox.setGravity(Gravity.CENTER);
+        ambientBox.addView(text("Puls", 13, 0xFF6E6E6E));
+        ambientBpm = text("–", 46, 0xFFB4B4B4);
+        ambientBpm.setTypeface(Typeface.create("sans-serif-condensed", Typeface.NORMAL));
+        ambientBox.addView(ambientBpm);
+        ambientState = text("", 12, 0xFF6E6E6E);
+        ambientState.setPadding(pad, dp(2), pad, 0);
+        ambientBox.addView(ambientState);
+        ambientBox.setVisibility(View.GONE);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF000000);
+        root.addView(scroll);
+        root.addView(ambientBox, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        Ambient.attach(this, this);
+    }
+
+    @Override
+    public void ambient(boolean on) {
+        ambient = on;
+        scroll.setVisibility(on ? View.GONE : View.VISIBLE);
+        ambientBox.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) Ambient.unshift(ambientBox);
+        show();
+    }
+
+    @Override
+    public void ambientTick() {
+        Ambient.shift(ambientBox);
+        show();
     }
 
     private TextView text(String s, int sp, int color) {
@@ -160,7 +205,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        WatchMode.showing(this, MainActivity.class);
         if(!WatchMode.combined(this) && !WatchMode.anyActive() && !WatchMode.switching && (Build.VERSION.SDK_INT<31 || granted(Manifest.permission.BLUETOOTH_CONNECT))) WatchMode.restoreStandardName(this);
+        handler.removeCallbacks(refresh);
         handler.post(refresh);
     }
 
@@ -174,7 +221,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             show();
-            handler.postDelayed(this, 1000);
+            handler.postDelayed(this, ambient ? 2000 : 1000);
         }
     };
 
@@ -190,7 +237,14 @@ public class MainActivity extends Activity {
         remoteButton.setVisibility(combo ? android.view.View.VISIBLE : android.view.View.GONE);
         remoteButton.setEnabled(!changing);
         boolean fresh = WatchMode.bpm(this) > 0 && System.currentTimeMillis() - WatchMode.bpmAt(this) < PulseService.STALE_MS;
-        bpmView.setText(on && fresh && WatchMode.contact(this) ? String.valueOf(WatchMode.bpm(this)) : "–");
+        String pulse = on && fresh && WatchMode.contact(this) ? String.valueOf(WatchMode.bpm(this)) : "–";
+        if (ambient) {
+            ambientBpm.setText(pulse);
+            ambientState.setText(on ? WatchMode.state(this) : "Puls wird nicht gesendet");
+            return;
+        }
+        bpmView.setText(pulse);
+
         stateView.setText(hint != null ? hint : on ? WatchMode.state(this) : "Tippe auf Start, um den Puls zu senden.");
         button.setText(on ? "Stopp" : "Start");
         GradientDrawable bg = new GradientDrawable();
