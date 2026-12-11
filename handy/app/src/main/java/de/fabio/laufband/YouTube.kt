@@ -76,9 +76,20 @@ object YouTube {
             q.entries.joinToString("&") { it.key + "=" + URLEncoder.encode(it.value, "UTF-8") }
     }
 
-    /** Kleine Seite mit dem eingebetteten Player; als Herkunft dient [ORIGIN]. */
+    /**
+     * Kleine Seite mit dem eingebetteten Player; als Herkunft dient [ORIGIN].
+     * Meldungen des Players (bereit, Fehlercode) landen über die Konsole im Protokoll der App.
+     */
     fun page(v: Link): String = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
-</head><body><iframe src="${embedUrl(v).replace("&", "&amp;")}" title="YouTube-Video" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" onload="console.log('HG6 Player geladen')"></iframe></body></html>"""
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+p{position:absolute;top:50%;width:100%;margin:-9px 0 0;text-align:center;color:#a9adb6;font:14px sans-serif}</style>
+</head><body><p>Video lädt …</p><iframe src="${embedUrl(v).replace("&", "&amp;")}" title="YouTube-Video" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+<script>
+var f=document.querySelector('iframe');
+f.addEventListener('load',function(){console.log('HG6 Player geladen '+innerWidth+'x'+innerHeight);
+f.contentWindow.postMessage(JSON.stringify({event:'listening',id:1,channel:'widget'}),'https://www.youtube.com');});
+addEventListener('message',function(e){if(e.origin.indexOf('youtube')<0)return;var d=String(e.data);
+if(d.indexOf('onReady')>=0||d.indexOf('onError')>=0)console.log('HG6 YouTube '+d.slice(0,120));});
+</script></body></html>"""
 }
