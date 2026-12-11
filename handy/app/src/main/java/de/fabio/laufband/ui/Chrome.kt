@@ -342,7 +342,7 @@ fun Countdown(modifier: Modifier) {
                     drawContent()
                     drawRect(AngleGradient(118f, cutStops), blendMode = BlendMode.DstOut)
                 }
-                .padding(start = 0.02f * px.dp, end = 0.1f * px.dp),
+                .padding(start = (px * 0.02f).dp, end = (px * 0.1f).dp),
             style = TextStyle(
                 fontFamily = CountFont,
                 fontWeight = FontWeight.Black,
