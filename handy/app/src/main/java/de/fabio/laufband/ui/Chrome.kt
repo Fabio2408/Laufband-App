@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import de.fabio.laufband.Hg6
 import de.fabio.laufband.Pulse
+import de.fabio.laufband.Sound
 import de.fabio.laufband.Treadmill
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -76,6 +77,19 @@ fun Header(onPulse: () -> Unit, onBand: () -> Unit) {
         Text("HG6", fontSize = 24.8.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val muted = Sound.muted
+            val tone = if (muted) C.warn else C.muted
+            Box(
+                Modifier
+                    .size(34.dp, 30.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .border(1.dp, if (muted) C.warn else C.line, RoundedCornerShape(percent = 50))
+                    .background(C.glass5)
+                    .clickable { Sound.setMuted(!muted) },
+                contentAlignment = Alignment.Center,
+            ) {
+                SoundIcon(muted, tone, 18.dp)
+            }
             if (p.known || p.conn != Pulse.Conn.OFF) {
                 val on = p.conn == Pulse.Conn.READY
                 val bpm = p.fresh(Hg6.clock.coerceAtLeast(p.bpmAt))
@@ -145,6 +159,22 @@ fun StatusLine() {
 
 // ---------- Große Tasten unten ----------
 
+/** Sperre gegen Doppeltipp: Wechselt die Belegung der Tasten, sind sie 1,2 s gesperrt (Stopp nie). */
+@Composable
+fun rememberArmed(layoutKey: String): Boolean {
+    var armed by remember { mutableStateOf(true) }
+    var lastKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(layoutKey) {
+        if (lastKey != null && lastKey != layoutKey) {
+            armed = false
+            delay(1200)
+        }
+        lastKey = layoutKey
+        armed = true
+    }
+    return armed
+}
+
 /**
  * Wie `.actions` der Web-App: Verbinden, Start/Fortsetzen (grau), Stopp/Beenden (rot).
  * Wechselt die Belegung, sind Start und Beenden 1,2 s gesperrt; Stopp nie.
@@ -158,17 +188,7 @@ fun ActionBar(modifier: Modifier, onConnect: () -> Unit) {
     val showStart = belt == Treadmill.Belt.IDLE || belt == Treadmill.Belt.UNKNOWN
     val showStop = belt == Treadmill.Belt.MOVING || belt == Treadmill.Belt.UNKNOWN
     val showClear = live.sec > 0 && (belt == Treadmill.Belt.IDLE || !on)
-    val layoutKey = listOf(on, showStart, showStop, showClear).joinToString()
-    var armed by remember { mutableStateOf(true) }
-    var lastKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(layoutKey) {
-        if (lastKey != null && lastKey != layoutKey) {
-            armed = false
-            delay(1200)
-        }
-        lastKey = layoutKey
-        armed = true
-    }
+    val armed = rememberArmed(listOf(on, showStart, showStop, showClear).joinToString())
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(
         modifier
@@ -274,21 +294,7 @@ private val cutStops = listOf(
 /** 3 – 2 – 1 – GO über dem Tacho, ab der Startmeldung des Bands. Der Bereich der Stopp-Taste bleibt frei. */
 @Composable
 fun Countdown(modifier: Modifier) {
-    val t = Hg6.treadmill
-    val from = t.countFrom
-    var text by remember { mutableStateOf("") }
-    LaunchedEffect(from) {
-        if (from == 0L) {
-            text = ""
-            return@LaunchedEffect
-        }
-        while (true) {
-            val s = t.countdownText()
-            text = s
-            if (s.isEmpty()) break
-            delay(50)
-        }
-    }
+    val text = Hg6.treadmill.countShown
     if (text.isEmpty()) return
 
     val look = lookOf(text)

@@ -36,6 +36,9 @@ private val heart = svg(
 private val navTrain = svg("M3 12h4l3-7 4 14 3-7h4")
 private val navHistory = svg("M6 20v-7M12 20V5M18 20V10")
 private val navBody = svg("M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6")
+private val speaker = svg("M4 9h4l5-4v14l-5-4H4z")
+private val waves = svg("M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12")
+private val cross = svg("M16 9l6 6M22 9l-6 6")
 
 enum class Ico { CLOCK, ROUTE, STEPS, FLAME }
 
@@ -81,6 +84,17 @@ fun MetricIcon(kind: Ico, background: Color) {
 @Composable
 fun HeartIcon(color: Color, size: Dp) {
     Canvas(Modifier.size(size)) { grid { drawPath(heart, color) } }
+}
+
+/** Lautsprecher der Stumm-Taste: mit Schallwellen oder durchgestrichen. */
+@Composable
+fun SoundIcon(muted: Boolean, color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        grid {
+            drawPath(speaker, color)
+            line(if (muted) cross else waves, color, 2f)
+        }
+    }
 }
 
 enum class Nav { TRAIN, HISTORY, PROFILE }

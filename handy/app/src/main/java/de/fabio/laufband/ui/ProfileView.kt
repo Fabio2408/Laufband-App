@@ -45,6 +45,7 @@ import de.fabio.laufband.Fmt
 import de.fabio.laufband.Health
 import de.fabio.laufband.Hg6
 import de.fabio.laufband.Pulse
+import de.fabio.laufband.Sound
 import de.fabio.laufband.Training
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -55,8 +56,10 @@ import java.util.Locale
 fun LazyListScope.profileItems(onPulse: () -> Unit) {
     item { Title("Profil") }
     item { HeightCard() }
+    item { AgeCard() }
     item { WeightCard() }
     item { GoalCard() }
+    item { VoiceCard() }
     item { PulseCard(onPulse) }
     item { HealthCard() }
     item { BackupCard() }
@@ -120,6 +123,39 @@ private fun HeightCard() {
                 Hg6.status("Körpergröße: $d cm")
             }
         }
+    }
+}
+
+@Composable
+private fun AgeCard() {
+    val a = Hg6.age
+    Card(Modifier.padding(bottom = 14.dp)) {
+        Setting(
+            "Alter, für den Pulsvorschlag",
+            if (a > 0) "$a Jahre" else "nicht angegeben",
+            if (a > 0) "Maximalpuls grob ${220 - a}" else null,
+        ) {
+            AgeStep(
+                onMinus = { Hg6.age = if (a == 0) 40 else (a - 1).coerceAtLeast(15) },
+                onPlus = { Hg6.age = if (a == 0) 40 else (a + 1).coerceAtMost(90) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoiceCard() {
+    Card(Modifier.padding(bottom = 14.dp)) {
+        Sub("Sprachansagen")
+        Seg(
+            listOf("Aus", "Alle 5 Min", "Jeder km"), Sound.voice.ordinal,
+            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),
+        ) { Sound.setVoice(Sound.Voice.entries[it]) }
+        Muted(
+            "Ansage von Zeit, Strecke und Tempo. Programme kündigen jeden Tempowechsel mit Pieptönen an, " +
+                "bei eingeschalteten Ansagen auch mit Stimme.",
+            size = 12.8.sp,
+        )
     }
 }
 

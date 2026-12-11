@@ -17,6 +17,7 @@ data class Training(
     val hrMax: Int = 0,
     val hrSec: Int = 0,
     val health: Boolean = false,   // schon in Health Connect gespeichert (nur Android)
+    val prog: String? = null,      // Programmname, falls ein Programm lief
 )
 
 /** Trainings lokal auf dem Handy (neueste zuerst). Pulswerte liegen getrennt, je Training. */
@@ -100,6 +101,7 @@ class History(private val prefs: SharedPreferences) {
         if (t.end > t.id) o.put("end", t.end)
         if (t.kcal > 0) o.put("kcal", t.kcal)
         if (t.hrSec >= 30) o.put("hrAvg", t.hrAvg).put("hrMax", t.hrMax).put("hrSec", t.hrSec)
+        if (!t.prog.isNullOrBlank()) o.put("prog", t.prog)
         if (withHealth && t.health) o.put("health", true)
         return o
     }
@@ -130,6 +132,7 @@ class History(private val prefs: SharedPreferences) {
             id = id, end = end, sec = sec.toInt(), m = m.toInt(), steps = steps.toInt(), kcal = kcal.toInt(),
             hrAvg = if (hrOk) hrAvg else 0, hrMax = if (hrOk) hrMax else 0, hrSec = if (hrOk) hrSec else 0,
             health = o.optBoolean("health", false),
+            prog = o.optString("prog", "").trim().takeIf { it.isNotEmpty() && it.length <= 80 },
         )
     }
 

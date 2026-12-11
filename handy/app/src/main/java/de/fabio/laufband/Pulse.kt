@@ -48,6 +48,7 @@ class Pulse(private val context: Context) {
 
     private var link: GattLink? = null
     private var job: Job? = null
+    private val recent = ArrayDeque<Pair<Long, Int>>()     // Pulswerte der letzten Minute, für die Pulszone
     private var lastRemoteWrite = 0L
     private var writing = false
 
@@ -59,6 +60,14 @@ class Pulse(private val context: Context) {
     /** Aktueller Puls, wenn er frisch ist. */
     fun fresh(now: Long = System.currentTimeMillis()): Int? =
         bpm?.takeIf { conn == Conn.READY && now - bpmAt < FRESH_MS }
+
+    /** Mittlerer Puls zwischen zwei Zeitpunkten, null ohne Werte. */
+    fun average(from: Long, to: Long): Double? {
+        var sum = 0.0
+        var n = 0
+        for ((t, v) in recent) if (t in from..to) { sum += v; n++ }
+        return if (n > 0) sum / n else null
+    }
 
     fun connect(device: BluetoothDevice, label: String?) {
         stopLink()
@@ -135,6 +144,7 @@ class Pulse(private val context: Context) {
         link = null
         remote = false
         bpm = null
+        recent.clear()
         if (wanted) {
             Hg6.status("Puls getrennt, verbinde neu …")
             conn = Conn.RECONNECTING
@@ -153,6 +163,7 @@ class Pulse(private val context: Context) {
         l?.close()
         remote = false
         bpm = null
+        recent.clear()
         conn = Conn.OFF
     }
 
@@ -176,8 +187,11 @@ class Pulse(private val context: Context) {
             Uuids.HR_MEASURE -> {
                 val value = Ftms.parseHeartRate(v) ?: return
                 if (value < 25 || value > 240) return       // 0 heißt meist: kein Hautkontakt
+                val now = System.currentTimeMillis()
                 bpm = value
-                bpmAt = System.currentTimeMillis()
+                bpmAt = now
+                recent.addLast(now to value)
+                while (recent.isNotEmpty() && recent.first().first < now - 60_000) recent.removeFirst()
                 Hg6.changed()
             }
             Uuids.REMOTE_CMD -> if (v.isNotEmpty()) onCommand(v.last().toInt() and 0xff)

@@ -199,6 +199,7 @@ private fun TrainingCard(t: Training, modifier: Modifier, onDelete: () -> Unit) 
             modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
         )
         val extra = buildList {
+            t.prog?.let { add(it) }
             if (t.hrAvg > 0) add("Ø Puls ${t.hrAvg} (max ${t.hrMax})")
             if (t.health) add("in Health Connect")
         }

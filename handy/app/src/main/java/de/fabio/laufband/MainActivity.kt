@@ -1,6 +1,9 @@
 package de.fabio.laufband
 
 import android.Manifest
+import android.app.Activity
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -9,6 +12,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,10 +46,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import de.fabio.laufband.ui.ActionBar
 import de.fabio.laufband.ui.Backdrop
 import de.fabio.laufband.ui.C
 import de.fabio.laufband.ui.Countdown
+import de.fabio.laufband.ui.FullPlayer
+import de.fabio.laufband.ui.PlayerHolder
+import de.fabio.laufband.ui.PlayerView
 import de.fabio.laufband.ui.Header
 import de.fabio.laufband.ui.LaufbandTheme
 import de.fabio.laufband.ui.NavBar
@@ -60,8 +70,31 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val start = Demo.apply(intent) ?: 0
+        handleShare(intent)
         setContent { LaufbandTheme { Root(start) } }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShare(intent)
+    }
+
+    /** Aus YouTube geteilt: Link im Video-Modus öffnen. Die Verbindungen bleiben dabei bestehen. */
+    private fun handleShare(i: Intent?) {
+        if (i?.action != Intent.ACTION_SEND) return
+        val text = listOfNotNull(i.getStringExtra(Intent.EXTRA_TEXT), i.getStringExtra(Intent.EXTRA_SUBJECT)).joinToString(" ")
+        if (text.isNotBlank()) Video.share(text)
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var c = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
 }
 
 /** Bluetooth-Berechtigungen (ohne Standort) und Benachrichtigungen. */
@@ -130,27 +163,49 @@ private fun Root(startTab: Int) {
     val t = Hg6.treadmill
     val moving = t.ready && t.belt(Hg6.clock) == Treadmill.Belt.MOVING
     LaunchedEffect(moving) { if (moving) tab = 0 }
+    // Video: ein Player für die ganze App; Vollbild dreht ins Querformat und blendet die Leisten aus
+    val players = remember { PlayerHolder(ctx) }
+    DisposableEffect(Unit) { onDispose { players.destroy() } }
+    val player: @Composable (Modifier) -> Unit = { m -> PlayerView(players, m) }
+    val full = Video.full && Video.mode && tab == 0
+    LaunchedEffect(tab) {
+        if (tab != 0) {
+            Video.pause()
+            Video.exitFull()
+        }
+    }
+    LaunchedEffect(Video.shared) { if (Video.shared > 0) tab = 0 }
+    LaunchedEffect(full) {
+        val act = ctx.findActivity() ?: return@LaunchedEffect
+        act.requestedOrientation =
+            if (full) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        val bars = WindowCompat.getInsetsController(act.window, act.window.decorView)
+        if (full) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        } else bars.show(WindowInsetsCompat.Type.systemBars())
+    }
+    BackHandler(enabled = full) { Video.exitFull() }
+
     val view = LocalView.current
-    DisposableEffect(moving) {
-        view.keepScreenOn = moving
+    val awake = moving || full
+    DisposableEffect(awake) {
+        view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }
     }
 
     val height = LocalConfiguration.current.screenHeightDp
-    val gauge = when {
-        height <= 680 -> 164.dp
-        height <= 780 -> 196.dp
-        else -> 220.dp
-    }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val onPulse: () -> Unit = { withBluetooth { picker = true } }
     val onBand: () -> Unit = { if (t.ready) bandMenu = true else withBluetooth { t.connect() } }
 
-    Box(Modifier.fillMaxSize()) {
+    // Jede Ansicht hat ihre eigene Liste; Kopf und Statuszeile scrollen mit wie in der Web-App
+    val lists = listOf(rememberLazyListState(), rememberLazyListState(), rememberLazyListState())
+    if (full) {
+        FullPlayer(player)
+    } else Box(Modifier.fillMaxSize()) {
         Backdrop()
-        // Jede Ansicht hat ihre eigene Liste; Kopf und Statuszeile scrollen mit wie in der Web-App
-        val lists = listOf(rememberLazyListState(), rememberLazyListState(), rememberLazyListState())
         LazyColumn(
             Modifier.align(Alignment.TopCenter).widthIn(max = 440.dp).fillMaxSize(),
             state = lists[tab],
@@ -159,7 +214,7 @@ private fun Root(startTab: Int) {
             item { Header(onPulse = onPulse, onBand = onBand) }
             item { StatusLine() }
             when (tab) {
-                0 -> item { TrainView(gauge) }
+                0 -> item { TrainView(height, onPulse, player) }
                 1 -> historyItems { deleting = it }
                 else -> profileItems(onPulse)
             }
@@ -168,7 +223,7 @@ private fun Root(startTab: Int) {
             ActionBar(Modifier.align(Alignment.BottomCenter).widthIn(max = 440.dp)) { withBluetooth { t.connect() } }
         }
         NavBar(Modifier.align(Alignment.BottomCenter), tab, locked = moving) { tab = it }
-        Countdown(Modifier.align(Alignment.TopCenter))
+        if (!Video.mode) Countdown(Modifier.align(Alignment.TopCenter))
     }
 
     if (picker) PulsePicker { picker = false }

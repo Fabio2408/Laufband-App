@@ -71,7 +71,11 @@ class Treadmill(private val context: Context) {
     /** Beginn des Start-Countdowns (Band meldet „gestartet“), 0 = keiner. */
     var countFrom by mutableLongStateOf(0L)
         private set
+    /** Was der Countdown gerade zeigt („3“, „2“, „1“, „GO“), leer = nichts. */
+    var countShown by mutableStateOf("")
+        private set
     private var goAt = 0L
+    private var countJob: Job? = null
 
     private var hasData = false
     private var lastSetAt = 0L
@@ -237,6 +241,25 @@ class Treadmill(private val context: Context) {
         epoch++
         hasData = false; actual = null; target = null; stopped = false
         startedAt = 0; lastSetAt = 0; haltAt = 0; lastHex = ""; countFrom = 0; goAt = 0
+        countJob?.cancel()
+        countShown = ""
+    }
+
+    /** Countdown mitzählen und dabei piepen, unabhängig davon, ob die Anzeige gerade sichtbar ist. */
+    private fun startCountdown() {
+        countJob?.cancel()
+        countShown = ""
+        countJob = Hg6.scope.launch {
+            while (true) {
+                val s = countdownText()
+                if (s != countShown) {
+                    countShown = s
+                    if (s.isNotEmpty()) Sound.beep(if (s == "GO") Beep.CHANGE else Beep.COUNT)
+                }
+                if (s.isEmpty()) break
+                delay(50)
+            }
+        }
     }
 
     /**
@@ -258,6 +281,7 @@ class Treadmill(private val context: Context) {
         startedAt = if (countdown) now else 0
         countFrom = if (countdown) now else 0
         goAt = 0
+        if (countdown) startCountdown()
     }
 
     /**
@@ -352,6 +376,7 @@ class Treadmill(private val context: Context) {
         startedAt = 0
         target = null
         haltAt = 0
+        Prog.pause()
         send(byteArrayOf(0x08, 0x02), urgent = true)
         Hg6.changed()
     }
@@ -361,12 +386,14 @@ class Treadmill(private val context: Context) {
         stopped = true
         startedAt = 0
         target = null
+        Prog.pause()
         send(byteArrayOf(0x08, 0x01), urgent = true)
         Hg6.changed()
     }
 
+    /** Tempo von Hand ändern (App oder Uhr). */
     fun change(delta: Double) {
-        setSpeed(current() + delta)
+        if (setSpeed(current() + delta)) Prog.onManual()
     }
 
     fun setSpeed(kmh: Double): Boolean {
@@ -374,6 +401,7 @@ class Treadmill(private val context: Context) {
         val t = (kmh.coerceIn(minKmh, maxKmh) * 10).roundToInt() / 10.0
         target = t
         lastSetAt = System.currentTimeMillis()
+        Prog.onSpeed(t)
         send(Ftms.speedCommand((t * 100).roundToInt()))
         Hg6.changed()
         return true
@@ -479,10 +507,12 @@ class Treadmill(private val context: Context) {
             0x02, 0x03 -> {                         // gestoppt/pausiert bzw. Sicherheitsschlüssel
                 epoch++
                 stopped = true; startedAt = 0; target = null; haltAt = now
+                Prog.pause()
             }
             0x04 -> {                               // gestartet
                 stopped = false; haltAt = 0; startedAt = now
                 countFrom = now; goAt = 0           // Countdown über dem Tacho
+                startCountdown()
                 readRange()                         // Modus kann sich geändert haben
             }
             0x05 -> if (v.size >= 3) {              // Tempo geändert (auch per Fernbedienung)

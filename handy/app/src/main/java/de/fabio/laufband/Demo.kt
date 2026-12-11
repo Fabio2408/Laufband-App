@@ -19,7 +19,9 @@ object Demo {
             val a = now - 3_600_000
             val b = now - 86_400_000
             Hg6.history.upsert(Training(b, b + 2_710_000, 2710, 2850, 4260, 210))
-            Hg6.history.upsert(Training(a, a + 1_835_000, 1835, 1920, 2874, 142, hrAvg = 118, hrMax = 131, hrSec = 1800))
+            Hg6.history.upsert(
+                Training(a, a + 1_835_000, 1835, 1920, 2874, 142, hrAvg = 118, hrMax = 131, hrSec = 1800, prog = "Intervall 2:1"),
+            )
         }
         val t = Hg6.treadmill
         val w = Hg6.workout
@@ -34,6 +36,20 @@ object Demo {
             "laeuft" -> { running(); t.demo(4.5) }
             "pause" -> { running(); t.demo(0.0, stopped = true) }
             "verlauf", "profil" -> { running(); t.demo(0.0) }
+            "programm" -> {
+                running()
+                t.demo(3.5)
+                Prog.start("i21")
+                Prog.tick(0.0)          // Aufwärmen einstellen
+                Prog.tick(168.0)        // kurz vor dem ersten Wechsel
+            }
+            "auswahl" -> {
+                Hg6.age = 45
+                t.demo(null)
+                Prog.open()
+                Prog.picked = "zone"
+            }
+            "video" -> { t.demo(null); Video.setMode(true) }
         }
         Hg6.changed()
         return when (mode) {

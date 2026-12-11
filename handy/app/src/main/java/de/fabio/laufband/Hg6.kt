@@ -85,6 +85,15 @@ object Hg6 {
             prefs.edit().putInt("gewicht", v).apply()
         }
 
+    private var ageState by mutableIntStateOf(0)
+    /** Alter für den Pulsvorschlag, 0 = nicht angegeben. */
+    var age: Int
+        get() = ageState
+        set(v) {
+            ageState = v
+            prefs.edit().putInt("alter", v).apply()
+        }
+
     /** Tagesziel in Minuten oder Schritten, wie in der Web-App. */
     data class Goal(val minutes: Boolean, val value: Int) {
         val label: String
@@ -115,11 +124,14 @@ object Hg6 {
         prefs = app.getSharedPreferences("hg6", Context.MODE_PRIVATE)
         heightState = prefs.getInt("groesse", 0)
         weightState = prefs.getInt("gewicht", 0)
+        ageState = prefs.getInt("alter", 0).takeIf { it in 15..90 } ?: 0
         goal = Goal(prefs.getBoolean("ziel.minuten", true), prefs.getInt("ziel.wert", 30))
         scanner = Scanner(app) { log(it) }
         history = History(prefs)
         treadmill = Treadmill(app)
         pulse = Pulse(app)
+        Prog.init()
+        Sound.init(app)
         lastTick = System.currentTimeMillis()
         scope.launch {
             while (true) {
@@ -147,6 +159,7 @@ object Hg6 {
         lastTick = now
         val t = treadmill
         t.tick(now)
+        Prog.publish()
         val w = workout
         val kmh = t.actual
         if (!t.ready || kmh == null || kmh <= 0 || now - t.lastDataAt > 5000) {
@@ -163,11 +176,14 @@ object Hg6 {
             w.begin(now)
             updateService()
         }
-        w.move(kmh, dt, heightCm, weightKg, pulse.fresh(now), now)
+        val bpm = pulse.fresh(now)
+        w.move(kmh, dt, heightCm, weightKg, bpm, now)
         wasMoving = true
         if (now - lastSavedAt >= 5000) persist()
         changed()
+        Sound.announce(w.sec, w.meters, kmh, bpm, goalSpeech())
         checkGoal()
+        Prog.tick(dt)
     }
 
     /** Aktuelles Training im Verlauf anlegen oder aktualisieren. */
@@ -186,6 +202,8 @@ object Hg6 {
                 hrAvg = w.hrAvg,
                 hrMax = if (w.hrTime >= 30) w.hrMax else 0,
                 hrSec = if (w.hrTime >= 30) w.hrTime.roundToInt() else 0,
+                health = history.get(id)?.health ?: false,
+                prog = Prog.name,
             ),
         )
         history.saveSamples(id, w.samples)
@@ -197,6 +215,8 @@ object Hg6 {
         persist()
         val id = workout.id
         workout.clear()
+        Prog.clear()
+        Sound.sync(0.0, 0.0)
         wasMoving = false
         changed()
         updateService()
@@ -215,6 +235,8 @@ object Hg6 {
         history.remove(id)
         if (id == workout.id) {
             workout.clear()
+            Prog.clear()
+            Sound.sync(0.0, 0.0)
             changed()
             updateService()
         }
@@ -281,7 +303,18 @@ object Hg6 {
         val key = "$today|${goal.minutes}|${goal.value}"
         if (prefs.getString("ziel.erreicht", null) == key) return
         prefs.edit().putString("ziel.erreicht", key).apply()
+        Sound.beep(Beep.DONE)
+        Sound.say("Tagesziel erreicht.")
         status("Tagesziel erreicht: ${goal.label}")
+    }
+
+    /** Zusatz zur Ansage: was bis zum Tagesziel fehlt. */
+    private fun goalSpeech(): String {
+        val left = goal.value - dayAmount(dayStart(System.currentTimeMillis()))
+        if (left <= 0) return ""
+        val n = kotlin.math.ceil(left).toInt()
+        return if (goal.minutes) " Noch $n Minuten bis zum Tagesziel."
+        else String.format(Locale.GERMANY, " Noch %,d Schritte bis zum Tagesziel.", n)
     }
 
     // ---------- Hintergrunddienst ----------

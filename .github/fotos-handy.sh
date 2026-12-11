@@ -17,6 +17,11 @@ shot verbunden 4
 shot countdown 3
 shot laeuft 4
 shot pause 4
+shot programm 4
+shot auswahl 4
+adb shell input swipe 540 1800 540 700 400; sleep 2
+adb exec-out screencap -p > bilder/auswahl2.png
+shot video 5
 shot verlauf 4
 adb shell input swipe 540 1800 540 600 400; sleep 2
 adb exec-out screencap -p > bilder/verlauf2.png
