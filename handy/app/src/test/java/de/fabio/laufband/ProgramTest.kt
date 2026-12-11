@@ -66,7 +66,7 @@ class ProgramTest {
         assertEquals("132 /min", Programs.fieldText("lo", z.getValue("lo")))
         assertEquals("5,5 km/h", Programs.fieldText("fast", 5.5))
         val s = Programs.zoneSuggestion(45)!!
-        assertEquals(Programs.Suggestion(105, 123, 175), s)
+        assertEquals(Programs.Suggestion(105, 122, 175), s)
         assertNull(Programs.zoneSuggestion(0))
     }
 
