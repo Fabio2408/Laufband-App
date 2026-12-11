@@ -49,7 +49,7 @@ object Demo {
                 Prog.open()
                 Prog.picked = "zone"
             }
-            "video" -> { t.demo(null); Video.setMode(true) }
+            "video" -> { t.demo(null); Video.useVideo(true) }
         }
         Hg6.changed()
         return when (mode) {

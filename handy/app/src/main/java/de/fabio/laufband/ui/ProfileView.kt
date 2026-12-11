@@ -150,7 +150,7 @@ private fun VoiceCard() {
         Seg(
             listOf("Aus", "Alle 5 Min", "Jeder km"), Sound.voice.ordinal,
             Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),
-        ) { Sound.setVoice(Sound.Voice.entries[it]) }
+        ) { Sound.pickVoice(Sound.Voice.entries[it]) }
         Muted(
             "Ansage von Zeit, Strecke und Tempo. Programme kündigen jeden Tempowechsel mit Pieptönen an, " +
                 "bei eingeschalteten Ansagen auch mit Stimme.",

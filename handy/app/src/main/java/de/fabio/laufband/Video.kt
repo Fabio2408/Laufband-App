@@ -33,7 +33,7 @@ object Video {
 
     fun last(): String? = Hg6.prefs.getString(KEY, null)
 
-    fun setMode(on: Boolean) {
+    fun useVideo(on: Boolean) {
         if (!on) {
             pause()
             exitFull()
@@ -79,7 +79,7 @@ object Video {
     /** Aus YouTube geteilt: Video-Modus an und Link laden. */
     fun share(text: String) {
         shared++
-        setMode(true)
+        useVideo(true)
         open(text)
     }
 }

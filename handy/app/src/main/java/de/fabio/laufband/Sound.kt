@@ -90,14 +90,14 @@ object Sound {
         if (speaking == 0) focus?.let { audio?.abandonAudioFocusRequest(it) }
     }
 
-    fun setMuted(on: Boolean) {
+    fun mute(on: Boolean) {
         muted = on
         Hg6.prefs.edit().putBoolean("stumm", on).apply()
         if (on) stopSpeech()
         Hg6.status(if (on) "Töne und Ansagen aus" else "Töne und Ansagen an")
     }
 
-    fun setVoice(v: Voice) {
+    fun pickVoice(v: Voice) {
         voice = v
         Hg6.prefs.edit().putString("ansagen", v.key).apply()
         if (v != Voice.AUS) say(if (v == Voice.MIN5) "Ansagen alle 5 Minuten." else "Ansagen jeden Kilometer.")

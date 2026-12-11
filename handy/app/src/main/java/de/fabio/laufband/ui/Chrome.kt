@@ -85,7 +85,7 @@ fun Header(onPulse: () -> Unit, onBand: () -> Unit) {
                     .clip(RoundedCornerShape(percent = 50))
                     .border(1.dp, if (muted) C.warn else C.line, RoundedCornerShape(percent = 50))
                     .background(C.glass5)
-                    .clickable { Sound.setMuted(!muted) },
+                    .clickable { Sound.mute(!muted) },
                 contentAlignment = Alignment.Center,
             ) {
                 SoundIcon(muted, tone, 18.dp)

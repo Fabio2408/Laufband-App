@@ -88,7 +88,7 @@ fun TrainView(screenH: Int, onPulse: () -> Unit, player: @Composable (Modifier) 
 private fun Modes() {
     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Seg(listOf("Tacho", "Video"), selected = if (Video.mode) 1 else 0, modifier = Modifier.weight(1f)) {
-            Video.setMode(it == 1)
+            Video.useVideo(it == 1)
         }
         val on = Prog.pickerOpen || Prog.card != null
         Box(
