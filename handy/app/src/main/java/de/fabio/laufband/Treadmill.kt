@@ -5,6 +5,11 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import de.fabio.laufband.ble.Ftms
 import de.fabio.laufband.ble.GattLink
 import de.fabio.laufband.ble.Uuids
@@ -40,30 +45,36 @@ class Treadmill(private val context: Context) {
         )
     }
 
-    var conn = Conn.OFF
+    // Alles, was die Oberfläche zeigt, ist beobachtbarer Zustand: Änderungen erscheinen sofort
+    var conn by mutableStateOf(Conn.OFF)
         private set
-    var name: String? = null
+    var name by mutableStateOf<String?>(null)
         private set
-    var actual: Double? = null
+    var actual by mutableStateOf<Double?>(null)
         private set
-    var target: Double? = null
+    var target by mutableStateOf<Double?>(null)
         private set
-    var minKmh = 1.0
+    var minKmh by mutableDoubleStateOf(1.0)
         private set
-    var maxKmh = DEFAULT_MAX
+    var maxKmh by mutableDoubleStateOf(DEFAULT_MAX)
         private set
-    var stopped = false
+    var stopped by mutableStateOf(false)
         private set
-    var startedAt = 0L
+    var startedAt by mutableLongStateOf(0L)
         private set
-    var lastDataAt = 0L
+    var haltAt by mutableLongStateOf(0L)
         private set
-    var wanted = false
+    var lastDataAt by mutableLongStateOf(0L)
         private set
+    var wanted by mutableStateOf(false)
+        private set
+    /** Beginn des Start-Countdowns (Band meldet „gestartet“), 0 = keiner. */
+    var countFrom by mutableLongStateOf(0L)
+        private set
+    private var goAt = 0L
 
     private var hasData = false
     private var lastSetAt = 0L
-    private var haltAt = 0L
     private var link: GattLink? = null
     private var job: Job? = null
     private var epoch = 0
@@ -80,10 +91,12 @@ class Treadmill(private val context: Context) {
     private val queue = Channel<Cmd>(Channel.UNLIMITED)
 
     val ready: Boolean get() = conn == Conn.READY
-    val known: Boolean get() = Hg6.prefs.getString(KEY, null) != null
+    var known by mutableStateOf(false)
+        private set
 
     init {
         name = Hg6.prefs.getString(KEY_NAME, null)
+        known = Hg6.prefs.getString(KEY, null) != null
         Hg6.scope.launch {
             for (c in queue) {
                 try {
@@ -194,6 +207,7 @@ class Treadmill(private val context: Context) {
         conn = Conn.READY
         deviceName(l.device)?.let { name = it }
         Hg6.prefs.edit().putString(KEY, l.device.address).putString(KEY_NAME, name).apply()
+        known = true
         epoch++
         send(byteArrayOf(0x00))                     // Steuerfreigabe anfordern
         Hg6.log("Verbunden mit ${name ?: l.device.address} (${Fmt.kmh(minKmh)}–${Fmt.kmh(maxKmh)} km/h)")
@@ -222,7 +236,22 @@ class Treadmill(private val context: Context) {
         Hg6.persist()
         epoch++
         hasData = false; actual = null; target = null; stopped = false
-        startedAt = 0; lastSetAt = 0; haltAt = 0; lastHex = ""
+        startedAt = 0; lastSetAt = 0; haltAt = 0; lastHex = ""; countFrom = 0; goAt = 0
+    }
+
+    /**
+     * Start-Countdown wie in der Web-App: 3, 2, 1 ab der Startmeldung des Bands, bleibt bei 1, bis das Band
+     * anläuft, dann kurz „GO“. Leer, wenn nichts anzuzeigen ist.
+     */
+    fun countdownText(now: Long = System.currentTimeMillis()): String {
+        if (countFrom == 0L || stopped || !ready) return ""
+        val a = actual ?: 0.0
+        if (a > 0) {
+            if (goAt == 0L) goAt = now
+            return if (now - goAt < 900) "GO" else ""
+        }
+        val t = (now - countFrom) / 1000.0
+        return if (t < 7) maxOf(1, 3 - t.toInt()).toString() else ""
     }
 
     fun disconnect() {
@@ -242,6 +271,7 @@ class Treadmill(private val context: Context) {
         disconnect()
         Hg6.prefs.edit().remove(KEY).remove(KEY_NAME).apply()
         name = null
+        known = false
         knownFails = 0
         Hg6.changed()
     }
@@ -431,6 +461,7 @@ class Treadmill(private val context: Context) {
             }
             0x04 -> {                               // gestartet
                 stopped = false; haltAt = 0; startedAt = now
+                countFrom = now; goAt = 0           // Countdown über dem Tacho
                 readRange()                         // Modus kann sich geändert haben
             }
             0x05 -> if (v.size >= 3) {              // Tempo geändert (auch per Fernbedienung)

@@ -13,16 +13,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,20 +35,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import de.fabio.laufband.ui.ActionBar
+import de.fabio.laufband.ui.Backdrop
 import de.fabio.laufband.ui.C
+import de.fabio.laufband.ui.Countdown
+import de.fabio.laufband.ui.Header
 import de.fabio.laufband.ui.LaufbandTheme
-import de.fabio.laufband.ui.ProfileScreen
+import de.fabio.laufband.ui.NavBar
 import de.fabio.laufband.ui.PulsePicker
-import de.fabio.laufband.ui.TrainScreen
+import de.fabio.laufband.ui.StatusLine
+import de.fabio.laufband.ui.TrainView
+import de.fabio.laufband.ui.historyItems
+import de.fabio.laufband.ui.profileItems
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +83,8 @@ private fun Root() {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf(false) }
+    var bandMenu by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Training?>(null) }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val enableBt = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -97,7 +107,6 @@ private fun Root() {
             Hg6.status("Ohne Bluetooth-Berechtigung findet die App weder Band noch Puls.", true)
         }
     }
-
     // Erst Berechtigung, dann Bluetooth einschalten, dann die eigentliche Aktion
     val withBluetooth: (() -> Unit) -> Unit = { action ->
         when {
@@ -112,77 +121,75 @@ private fun Root() {
             else -> action()
         }
     }
-
     LaunchedEffect(Unit) {
         if (Perms.ble(ctx)) Hg6.onPermissions() else askPerms.launch(Perms.needed())
     }
 
-    // Bildschirm an lassen, solange das Band läuft
-    Hg6.rev
-    val moving = Hg6.treadmill.ready && Hg6.treadmill.belt() == Treadmill.Belt.MOVING
+    // Läuft das Band, bleibt die Ansicht beim Training und der Bildschirm an (wie in der Web-App)
+    val t = Hg6.treadmill
+    val moving = t.ready && t.belt(Hg6.clock) == Treadmill.Belt.MOVING
+    LaunchedEffect(moving) { if (moving) tab = 0 }
     val view = LocalView.current
     DisposableEffect(moving) {
         view.keepScreenOn = moving
         onDispose { view.keepScreenOn = false }
     }
 
-    val itemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = C.cyan, selectedTextColor = C.cyan, indicatorColor = C.pill,
-        unselectedIconColor = C.muted, unselectedTextColor = C.muted,
-    )
-    Scaffold(
-        containerColor = C.bg,
-        bottomBar = {
-            NavigationBar(containerColor = C.card) {
-                NavigationBarItem(
-                    selected = tab == 0, onClick = { tab = 0 }, colors = itemColors,
-                    icon = { TachoIcon() }, label = { Text("Training") },
-                )
-                NavigationBarItem(
-                    selected = tab == 1, onClick = { tab = 1 }, colors = itemColors,
-                    icon = { PersonIcon() }, label = { Text("Profil") },
-                )
-            }
-        },
-    ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            if (tab == 0) {
-                TrainScreen(
-                    onConnectBand = { withBluetooth { Hg6.treadmill.connect() } },
-                    onPickPulse = { withBluetooth { picker = true } },
-                )
-            } else {
-                ProfileScreen()
+    val height = LocalConfiguration.current.screenHeightDp
+    val gauge = when {
+        height <= 680 -> 164.dp
+        height <= 780 -> 196.dp
+        else -> 220.dp
+    }
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val onPulse: () -> Unit = { withBluetooth { picker = true } }
+    val onBand: () -> Unit = { if (t.ready) bandMenu = true else withBluetooth { t.connect() } }
+
+    Box(Modifier.fillMaxSize()) {
+        Backdrop()
+        // Jede Ansicht hat ihre eigene Liste; Kopf und Statuszeile scrollen mit wie in der Web-App
+        val lists = listOf(rememberLazyListState(), rememberLazyListState(), rememberLazyListState())
+        LazyColumn(
+            Modifier.align(Alignment.TopCenter).widthIn(max = 440.dp).fillMaxSize(),
+            state = lists[tab],
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top + 14.dp, bottom = bottom + 172.dp),
+        ) {
+            item { Header(onPulse = onPulse, onBand = onBand) }
+            item { StatusLine() }
+            when (tab) {
+                0 -> item { TrainView(gauge) }
+                1 -> historyItems { deleting = it }
+                else -> profileItems(onPulse)
             }
         }
+        if (tab == 0) {
+            ActionBar(Modifier.align(Alignment.BottomCenter).widthIn(max = 440.dp)) { withBluetooth { t.connect() } }
+        }
+        NavBar(Modifier.align(Alignment.BottomCenter), tab, locked = moving) { tab = it }
+        Countdown(Modifier.align(Alignment.TopCenter))
     }
+
     if (picker) PulsePicker { picker = false }
-}
-
-@Composable
-private fun TachoIcon() {
-    val color = androidx.compose.material3.LocalContentColor.current
-    Canvas(Modifier.size(24.dp)) {
-        val s = size.minDimension
-        val w = s * 0.11f
-        drawArc(
-            color = color, startAngle = 150f, sweepAngle = 240f, useCenter = false,
-            topLeft = Offset(w, w), size = Size(s - 2 * w, s - 2 * w),
-            style = Stroke(width = w, cap = StrokeCap.Round),
+    if (bandMenu) {
+        AlertDialog(
+            onDismissRequest = { bandMenu = false },
+            containerColor = C.card,
+            title = { Text(t.name ?: "Laufband") },
+            text = { Text("Trennen beendet nur die Verbindung. Das Band selbst stoppt dabei nicht.", color = C.muted) },
+            confirmButton = { TextButton(onClick = { bandMenu = false; t.disconnect() }) { Text("Trennen", color = C.cyan) } },
+            dismissButton = { TextButton(onClick = { bandMenu = false }) { Text("Abbrechen", color = C.muted) } },
         )
-        drawLine(color, Offset(s / 2, s / 2), Offset(s * 0.72f, s * 0.32f), strokeWidth = w, cap = StrokeCap.Round)
     }
-}
-
-@Composable
-private fun PersonIcon() {
-    val color = androidx.compose.material3.LocalContentColor.current
-    Canvas(Modifier.size(24.dp)) {
-        val s = size.minDimension
-        drawCircle(color, radius = s * 0.2f, center = Offset(s / 2, s * 0.32f))
-        drawArc(
-            color = color, startAngle = 180f, sweepAngle = 180f, useCenter = true,
-            topLeft = Offset(s * 0.18f, s * 0.6f), size = Size(s * 0.64f, s * 0.64f),
+    deleting?.let { d ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            containerColor = C.card,
+            text = { Text("Dieses Training löschen?") },
+            confirmButton = {
+                TextButton(onClick = { Hg6.removeTraining(d.id); deleting = null }) { Text("Löschen", color = C.stop) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Abbrechen", color = C.muted) } },
         )
     }
 }

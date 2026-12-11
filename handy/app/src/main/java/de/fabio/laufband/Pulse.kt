@@ -4,6 +4,10 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import de.fabio.laufband.ble.Ftms
 import de.fabio.laufband.ble.GattLink
 import de.fabio.laufband.ble.Uuids
@@ -27,17 +31,19 @@ class Pulse(private val context: Context) {
         const val FRESH_MS = 5000L
     }
 
-    var conn = Conn.OFF
+    var conn by mutableStateOf(Conn.OFF)
         private set
-    var name: String? = null
+    var name by mutableStateOf<String?>(null)
         private set
-    var bpm: Int? = null
+    var bpm by mutableStateOf<Int?>(null)
         private set
-    var bpmAt = 0L
+    var bpmAt by mutableLongStateOf(0L)
         private set
-    var remote = false
+    var remote by mutableStateOf(false)
         private set
-    var wanted = false
+    var wanted by mutableStateOf(false)
+        private set
+    var known by mutableStateOf(false)
         private set
 
     private var link: GattLink? = null
@@ -45,10 +51,9 @@ class Pulse(private val context: Context) {
     private var lastRemoteWrite = 0L
     private var writing = false
 
-    val known: Boolean get() = Hg6.prefs.getString(KEY, null) != null
-
     init {
         name = Hg6.prefs.getString(KEY_NAME, null)
+        known = Hg6.prefs.getString(KEY, null) != null
     }
 
     /** Aktueller Puls, wenn er frisch ist. */
@@ -60,6 +65,7 @@ class Pulse(private val context: Context) {
         wanted = true
         name = label?.takeIf { it.isNotBlank() } ?: name ?: device.address
         Hg6.prefs.edit().putString(KEY, device.address).putString(KEY_NAME, name).apply()
+        known = true
         job = Hg6.scope.launch { loop(device, initial = true) }
         Hg6.updateService()
         Hg6.changed()
@@ -160,6 +166,7 @@ class Pulse(private val context: Context) {
         disconnect()
         Hg6.prefs.edit().remove(KEY).remove(KEY_NAME).apply()
         name = null
+        known = false
         Hg6.changed()
     }
 

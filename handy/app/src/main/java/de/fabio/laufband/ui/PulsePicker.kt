@@ -20,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.fabio.laufband.Hg6
@@ -42,45 +43,41 @@ fun PulsePicker(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = C.card,
-        title = { Text("Pulsquelle", color = C.text) },
+        shape = RoundedCornerShape(26.dp),
+        title = { Text("Puls verbinden", fontWeight = FontWeight.Bold, fontSize = 21.6.sp) },
         text = {
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
                 if (p.conn != Pulse.Conn.OFF) {
-                    Text("Verbunden: ${p.name ?: "Pulsquelle"}", color = C.text)
+                    Text("Verbunden: ${p.name ?: "Pulsquelle"}")
                     Spacer(Modifier.height(10.dp))
                 }
                 if (list.isEmpty()) {
-                    Text(
-                        "Suche läuft … Starte auf der Uhr „HG6 Puls“ oder lege den Brustgurt an.",
-                        color = C.muted,
-                    )
+                    Muted("Suche läuft … Auf der Uhr in „HG6 Puls“ Start tippen oder den Brustgurt anlegen.")
                 }
                 for (f in list) {
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .background(C.pill)
                             .clickable {
                                 p.connect(f.device, f.name)
                                 onDismiss()
                             }
-                            .padding(14.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(f.name.ifBlank { "Unbenanntes Gerät" }, color = C.text, fontSize = 16.sp)
-                            Text(f.device.address, color = C.muted, fontSize = 12.sp)
+                            Text(f.name.ifBlank { "Unbenanntes Gerät" }, fontWeight = FontWeight.Bold)
+                            Muted(f.device.address, size = 12.sp)
                         }
-                        Text("${f.rssi} dBm", color = C.muted, fontSize = 12.sp, style = Num)
+                        Muted("${f.rssi} dBm", size = 12.sp)
                     }
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Schließen", color = C.cyan) }
-        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Schließen", color = C.cyan) } },
         dismissButton = {
             if (p.conn != Pulse.Conn.OFF) {
                 TextButton(onClick = { p.disconnect(); onDismiss() }) { Text("Trennen", color = C.muted) }

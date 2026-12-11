@@ -53,7 +53,7 @@ object Health {
         State.UNAVAILABLE
     }
 
-    suspend fun save(ctx: Context, t: Training): Result {
+    suspend fun save(ctx: Context, t: Training, hr: List<Pair<Long, Int>>): Result {
         if (HealthConnectClient.getSdkStatus(ctx) != HealthConnectClient.SDK_AVAILABLE) return Result.Unavailable
         return try {
             val client = HealthConnectClient.getOrCreate(ctx)
@@ -97,7 +97,7 @@ object Health {
                     count = t.steps.toLong(), metadata = meta("schritte"),
                 )
             }
-            val samples = t.hr
+            val samples = hr
                 .filter { (at, bpm) -> at >= t.id && at <= end.toEpochMilli() && bpm in 1..300 }
                 .map { (at, bpm) -> HeartRateRecord.Sample(Instant.ofEpochMilli(at), bpm.toLong()) }
             if (samples.isNotEmpty() && HEART in granted) {

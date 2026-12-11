@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +19,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.fabio.laufband.ui.C
 import de.fabio.laufband.ui.LaufbandTheme
-import de.fabio.laufband.ui.PillButton
+import de.fabio.laufband.ui.Backdrop
+import de.fabio.laufband.ui.Pill
 
 /** Erklärt in Health Connect, wofür die App Gesundheitsdaten schreibt. */
 class PrivacyActivity : ComponentActivity() {
@@ -28,8 +29,9 @@ class PrivacyActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             LaufbandTheme {
+                Box(Modifier.fillMaxSize()) { Backdrop() }
                 Column(
-                    Modifier.fillMaxSize().background(C.bg).safeDrawingPadding().padding(24.dp),
+                    Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
                 ) {
                     Text("Datenschutz", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.text)
                     Spacer(Modifier.height(16.dp))
@@ -41,7 +43,7 @@ class PrivacyActivity : ComponentActivity() {
                         fontSize = 16.sp, color = C.text, lineHeight = 23.sp,
                     )
                     Spacer(Modifier.height(28.dp))
-                    PillButton("Schließen", C.pill, Modifier.fillMaxWidth()) { finish() }
+                    Pill("Schließen", Modifier.fillMaxWidth()) { finish() }
                 }
             }
         }

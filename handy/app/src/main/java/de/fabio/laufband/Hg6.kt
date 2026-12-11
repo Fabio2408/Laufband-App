@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import de.fabio.laufband.ble.Scanner
@@ -14,10 +15,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Zentrale der App: hält Band, Puls, Training und Verlauf und taktet einmal pro Sekunde. */
+/** Zentrale der App: hält Band, Puls, Training, Verlauf und Einstellungen und taktet einmal pro Sekunde. */
 @SuppressLint("StaticFieldLeak")
 object Hg6 {
     const val STEP = 0.5
@@ -31,14 +36,6 @@ object Hg6 {
         private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** Jede Änderung erhöht diesen Zähler; die Oberfläche liest ihn und zeichnet neu. */
-    var rev by mutableIntStateOf(0)
-        private set
-
-    fun changed() {
-        rev++
-    }
-
     lateinit var scanner: Scanner
         private set
     lateinit var treadmill: Treadmill
@@ -49,37 +46,76 @@ object Hg6 {
         private set
     val workout = Workout()
 
+    /** Uhr für zeitabhängige Anzeigen; tickt jede Sekunde. */
+    var clock by mutableLongStateOf(System.currentTimeMillis())
+        private set
+
+    /** Stand des laufenden Trainings für die Anzeige. */
+    data class Live(val id: Long?, val sec: Double, val meters: Double, val steps: Double, val kcal: Double)
+
+    var live by mutableStateOf(Live(null, 0.0, 0.0, 0.0, 0.0))
+        private set
+
+    /** Nach jeder Änderung am Training aufrufen, damit die Anzeige den neuen Stand bekommt. */
+    fun changed() {
+        val w = workout
+        live = Live(w.id, w.sec, w.meters, w.steps, w.kcal)
+    }
+
     data class Status(val text: String, val error: Boolean, val at: Long)
 
     var status by mutableStateOf<Status?>(null)
         private set
 
+    // ---------- Einstellungen ----------
+
+    private var heightState by mutableIntStateOf(0)
+    var heightCm: Int
+        get() = heightState
+        set(v) {
+            heightState = v
+            prefs.edit().putInt("groesse", v).apply()
+        }
+
+    private var weightState by mutableIntStateOf(0)
+    var weightKg: Int
+        get() = weightState
+        set(v) {
+            weightState = v
+            prefs.edit().putInt("gewicht", v).apply()
+        }
+
+    /** Tagesziel in Minuten oder Schritten, wie in der Web-App. */
+    data class Goal(val minutes: Boolean, val value: Int) {
+        val label: String
+            get() = if (minutes) "$value Minuten" else String.format(Locale.GERMANY, "%,d Schritte", value)
+    }
+
+    var goal by mutableStateOf(Goal(true, 30))
+        private set
+
+    fun saveGoal(g: Goal) {
+        goal = g
+        prefs.edit().putBoolean("ziel.minuten", g.minutes).putInt("ziel.wert", g.value).apply()
+        status("Tagesziel: ${g.label}")
+    }
+
     private val lines = ArrayDeque<String>()
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.GERMANY)
     private var started = false
     private var lastTick = 0L
     private var wasMoving = false
     private var lastSavedAt = 0L
     private var autoDone = false
 
-    var heightCm: Int
-        get() = prefs.getInt("groesse", 0)
-        set(v) {
-            prefs.edit().putInt("groesse", v).apply()
-            changed()
-        }
-
-    var weightKg: Int
-        get() = prefs.getInt("gewicht", 0)
-        set(v) {
-            prefs.edit().putInt("gewicht", v).apply()
-            changed()
-        }
-
     fun init(context: Context) {
         if (started) return
         started = true
         app = context.applicationContext
         prefs = app.getSharedPreferences("hg6", Context.MODE_PRIVATE)
+        heightState = prefs.getInt("groesse", 0)
+        weightState = prefs.getInt("gewicht", 0)
+        goal = Goal(prefs.getBoolean("ziel.minuten", true), prefs.getInt("ziel.wert", 30))
         scanner = Scanner(app) { log(it) }
         history = History(prefs)
         treadmill = Treadmill(app)
@@ -106,6 +142,7 @@ object Hg6 {
 
     fun tick() {
         val now = System.currentTimeMillis()
+        clock = now
         val dt = min((now - lastTick) / 1000.0, 5.0).coerceAtLeast(0.0)
         lastTick = now
         val t = treadmill
@@ -119,7 +156,6 @@ object Hg6 {
             }
             // Nach langer Pause abschließen, damit es kein Endlos-Training wird
             if (w.id != null && now - w.lastMoveAt > NEW_AFTER) finish()
-            changed()
             return
         }
         if (w.id != null && now - w.lastMoveAt > NEW_AFTER) finish()
@@ -131,6 +167,7 @@ object Hg6 {
         wasMoving = true
         if (now - lastSavedAt >= 5000) persist()
         changed()
+        checkGoal()
     }
 
     /** Aktuelles Training im Verlauf anlegen oder aktualisieren. */
@@ -148,10 +185,10 @@ object Hg6 {
                 kcal = w.kcal.roundToInt(),
                 hrAvg = w.hrAvg,
                 hrMax = if (w.hrTime >= 30) w.hrMax else 0,
-                health = false,
-                hr = w.samples.toList(),
+                hrSec = if (w.hrTime >= 30) w.hrTime.roundToInt() else 0,
             ),
         )
+        history.saveSamples(id, w.samples)
         lastSavedAt = System.currentTimeMillis()
     }
 
@@ -173,22 +210,28 @@ object Hg6 {
         finish()
     }
 
+    fun removeTraining(id: Long) {
+        if (id == workout.id && (treadmill.actual ?: 0.0) > 0) return   // läuft gerade
+        history.remove(id)
+        if (id == workout.id) {
+            workout.clear()
+            changed()
+            updateService()
+        }
+    }
+
     suspend fun saveHealth(t: Training, auto: Boolean) {
-        when (val r = Health.save(app, t)) {
+        when (val r = Health.save(app, t, history.samples(t.id))) {
             Health.Result.Saved -> {
                 history.markSaved(t.id)
                 status("Training in Health Connect gespeichert")
             }
             Health.Result.NoPermission ->
-                status(
-                    if (auto) "Training gespeichert. Für Samsung Health im Profil Health Connect erlauben."
-                    else "Health Connect: Zugriff fehlt. Im Profil erlauben.", !auto,
-                )
+                if (!auto) status("Health Connect: Zugriff fehlt. Im Profil erlauben.", true)
             Health.Result.Unavailable ->
                 if (!auto) status("Health Connect ist auf diesem Handy nicht verfügbar.", true)
             is Health.Result.Failed -> status("Health Connect: ${r.message}", true)
         }
-        changed()
     }
 
     /** Lief das Band vor dem Abbruch und läuft es nach dem Wiederverbinden, lief es vermutlich durch. */
@@ -202,10 +245,43 @@ object Hg6 {
         val v = min(before, now)
         val m = w.bridge(gapSec, v, heightCm, System.currentTimeMillis())
         persist()
+        changed()
         status(
             "Verbindung wieder da. Lücke von ${Fmt.span((gapSec * 1000).toLong())} " +
                 "mit ca. ${Fmt.distance(m)} ergänzt (geschätzt).",
         )
+    }
+
+    // ---------- Tagesziel ----------
+
+    fun dayStart(ms: Long): Long {
+        val c = Calendar.getInstance()
+        c.timeInMillis = ms
+        c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0)
+        return c.timeInMillis
+    }
+
+    /** Summe eines Tages in Minuten bzw. Schritten; das laufende Training zählt mit seinem aktuellen Stand. */
+    fun dayAmount(day: Long): Double {
+        var s = 0.0
+        var st = 0.0
+        val cur = live
+        for (t in history.list) if (dayStart(t.id) == day && t.id != cur.id) { s += t.sec; st += t.steps }
+        val id = cur.id
+        if (id != null && dayStart(id) == day) { s += cur.sec; st += cur.steps }
+        return if (goal.minutes) s / 60 else st
+    }
+
+    fun goalText(amount: Double): String = if (goal.minutes) "${amount.toInt()} von ${goal.value} Min"
+    else String.format(Locale.GERMANY, "%,d von %,d Schritten", amount.roundToInt(), goal.value)
+
+    private fun checkGoal() {
+        val today = dayStart(System.currentTimeMillis())
+        if (dayAmount(today) < goal.value) return
+        val key = "$today|${goal.minutes}|${goal.value}"
+        if (prefs.getString("ziel.erreicht", null) == key) return
+        prefs.edit().putString("ziel.erreicht", key).apply()
+        status("Tagesziel erreicht: ${goal.label}")
     }
 
     // ---------- Hintergrunddienst ----------
@@ -229,8 +305,8 @@ object Hg6 {
 
     @Synchronized
     fun log(text: String) {
-        lines.addLast(Fmt.time(System.currentTimeMillis()) + " " + text)
-        while (lines.size > 600) lines.removeFirst()
+        lines.addLast(timeFormat.format(Date()) + " " + text)
+        while (lines.size > 800) lines.removeFirst()
         Log.d("HG6", text)
     }
 
