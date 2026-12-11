@@ -30,5 +30,7 @@ adb shell input swipe 540 1800 540 500 400; sleep 2
 adb exec-out screencap -p > bilder/profil2.png
 adb shell input swipe 540 1800 540 500 400; sleep 2
 adb exec-out screencap -p > bilder/profil3.png
+shot videolink 15
+shot vollbild 15
 adb shell wm size; adb shell wm density
 ls -la bilder

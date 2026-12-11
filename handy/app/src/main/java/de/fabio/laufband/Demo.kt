@@ -50,6 +50,13 @@ object Demo {
                 Prog.picked = "zone"
             }
             "video" -> { t.demo(null); Video.useVideo(true) }
+            "videolink", "vollbild" -> {
+                running()
+                t.demo(4.5)
+                Video.useVideo(true)
+                Video.open("https://www.youtube.com/watch?v=M7lc1UVf-VE")
+                if (mode == "vollbild") Video.enterFull()
+            }
         }
         Hg6.changed()
         return when (mode) {
