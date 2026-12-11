@@ -41,20 +41,23 @@ jobs:
       - name: Tests und APK bauen
         run: gradle -p handy testReleaseUnitTest assembleRelease --stacktrace --no-daemon
 
+      # Versionsnummer im Dateinamen, damit Downloads unterscheidbar bleiben
       - name: APK umbenennen
-        run: cp handy/app/build/outputs/apk/release/app-release.apk hg6-laufband.apk
+        run: |
+          echo "APK=hg6-laufband-1.${{ github.run_number }}.apk" >> "$GITHUB_ENV"
+          cp handy/app/build/outputs/apk/release/app-release.apk "hg6-laufband-1.${{ github.run_number }}.apk"
 
       - name: APK prüfen
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          INFO=$("$BT/aapt2" dump badging hg6-laufband.apk | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|launchable)" ; "$BT/apksigner" verify --print-certs hg6-laufband.apk | grep -E "SHA-256" ; ls -l hg6-laufband.apk)
+          INFO=$("$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|launchable)" ; "$BT/apksigner" verify --print-certs "$APK" | grep -E "SHA-256" ; ls -l "$APK")
           echo "$INFO"
           echo "::notice title=APK-Pruefung::$(echo "$INFO" | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hg6-laufband
-          path: hg6-laufband.apk
+          name: hg6-laufband-1.${{ github.run_number }}
+          path: ${{ env.APK }}
 
       - name: Als Download veröffentlichen
         if: steps.key.outputs.signed == 'true'
@@ -63,6 +66,6 @@ jobs:
           tag_name: handy-${{ github.run_number }}
           name: HG6 Laufband für Android (Version 1.${{ github.run_number }})
           body: Native Android-App fürs Laufband (Testversion). Auf dem Handy die APK herunterladen und öffnen.
-          files: hg6-laufband.apk
+          files: ${{ env.APK }}
           prerelease: true
           make_latest: false

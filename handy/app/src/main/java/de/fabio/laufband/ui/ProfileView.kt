@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
+import de.fabio.laufband.BuildConfig
 import de.fabio.laufband.Fmt
 import de.fabio.laufband.Health
 import de.fabio.laufband.Hg6
@@ -72,6 +73,14 @@ fun LazyListScope.profileItems(onPulse: () -> Unit) {
         )
     }
     item { LogDetails() }
+    item {
+        Muted(
+            "HG6 Laufband, Version ${BuildConfig.VERSION_NAME}",
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 22.dp),
+            size = 12.8.sp,
+            align = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
 }
 
 /** Zeile wie `.setting`: links Bezeichnung und Wert, rechts Bedienung. */
