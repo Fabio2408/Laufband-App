@@ -14,7 +14,7 @@ shot() {   # Name, Wartezeit, Dateiname
 }
 shot start 6
 shot verbunden 4
-shot countdown 1
+shot countdown 3
 shot laeuft 4
 shot pause 4
 shot verlauf 4

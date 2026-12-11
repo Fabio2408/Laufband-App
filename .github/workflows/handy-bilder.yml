@@ -8,6 +8,7 @@ on:
     paths:
       - 'handy/**'
       - '.github/workflows/handy-bilder.yml'
+      - '.github/fotos-handy.sh'
 
 permissions:
   contents: write
@@ -45,7 +46,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: bash handy/fotos.sh
+          script: bash .github/fotos-handy.sh
 
       - name: Fotos in Branch handy-bilder
         run: |
