@@ -6,7 +6,7 @@ import java.net.URLEncoder
 
 /** YouTube-Links prüfen und in eine Player-Adresse umwandeln, wie in der Web-App. */
 object YouTube {
-    /** Herkunft der Player-Seite. YouTube verlangt eine; es ist dieselbe wie die der Web-App. */
+    /** Herkunft, mit der sich die App beim Player ausweist (Referer). Dieselbe wie die der Web-App. */
     const val ORIGIN = "https://fabio2408.github.io"
 
     data class Link(val id: String?, val list: String?, val start: Int)
@@ -75,21 +75,4 @@ object YouTube {
         return "https://www.youtube.com/embed/" + (v.id ?: "videoseries") + "?" +
             q.entries.joinToString("&") { it.key + "=" + URLEncoder.encode(it.value, "UTF-8") }
     }
-
-    /**
-     * Kleine Seite mit dem eingebetteten Player; als Herkunft dient [ORIGIN].
-     * Meldungen des Players (bereit, Fehlercode) landen über die Konsole im Protokoll der App.
-     */
-    fun page(v: Link): String = """<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-p{position:absolute;top:50%;width:100%;margin:-9px 0 0;text-align:center;color:#a9adb6;font:14px sans-serif}</style>
-</head><body><p>Video lädt …</p><iframe src="${embedUrl(v).replace("&", "&amp;")}" title="YouTube-Video" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>
-<script>
-var f=document.querySelector('iframe');
-f.addEventListener('load',function(){console.log('HG6 Player geladen '+innerWidth+'x'+innerHeight);
-f.contentWindow.postMessage(JSON.stringify({event:'listening',id:1,channel:'widget'}),'https://www.youtube.com');});
-addEventListener('message',function(e){if(e.origin.indexOf('youtube')<0)return;var d=String(e.data);
-if(d.indexOf('onReady')>=0||d.indexOf('onError')>=0)console.log('HG6 YouTube '+d.slice(0,120));});
-</script></body></html>"""
 }

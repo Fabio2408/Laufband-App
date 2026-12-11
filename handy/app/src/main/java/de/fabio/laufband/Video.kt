@@ -9,9 +9,7 @@ import androidx.compose.runtime.setValue
 /** Video-Modus: YouTube-Video statt Tacho, wie in der Web-App. */
 object Video {
     private const val KEY = "video"
-    private const val PAUSE_JS = "(function(){var f=document.querySelector('iframe');" +
-        "if(f)f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"pauseVideo\",\"args\":[]}'," +
-        "'https://www.youtube.com');})()"
+    private const val PAUSE_JS = "(function(){var v=document.querySelector('video');if(v)v.pause();})()"
 
     var mode by mutableStateOf(false)
         private set

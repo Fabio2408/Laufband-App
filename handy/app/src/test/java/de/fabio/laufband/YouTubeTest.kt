@@ -42,6 +42,5 @@ class YouTubeTest {
         assertTrue(url.startsWith("https://www.youtube.com/embed/videoseries?"))
         assertTrue("origin=https%3A%2F%2Ffabio2408.github.io" in url)
         assertTrue("start=5" in url && "list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG" in url)
-        assertTrue("&amp;" in YouTube.page(YouTube.Link("dQw4w9WgXcQ", null, 0)))
     }
 }

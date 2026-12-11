@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.view.ViewGroup
-import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceResponse
@@ -75,6 +74,10 @@ import kotlin.math.roundToInt
 
 // ---------- Player ----------
 
+private const val CHECK_JS = "(function(){var e=document.querySelector('.ytp-error');" +
+    "if(e&&e.innerText.trim())return 'Fehler: '+e.innerText.replace(/\\s+/g,' ').slice(0,120);" +
+    "return document.querySelector('video')?'Player bereit':'kein Player';})()"
+
 /** Ein WebView für die ganze App. Er wandert zwischen Karte und Vollbild, ohne neu zu laden. */
 class PlayerHolder(private val ctx: Context) {
     private var web: WebView? = null
@@ -84,33 +87,34 @@ class PlayerHolder(private val ctx: Context) {
         setBackgroundColor(android.graphics.Color.BLACK)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        webChromeClient = object : WebChromeClient() {
-            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.message().startsWith("HG6")) {
-                    Hg6.log("Video: " + m.message().take(160))
-                }
-                return true
-            }
-        }
+        webChromeClient = WebChromeClient()
         webViewClient = object : WebViewClient() {
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame || request.url.host?.endsWith("youtube.com") == true) {
-                    Hg6.log("Video: Fehler ${error.errorCode} ${error.description} bei ${request.url.host}${request.url.path}")
-                }
-            }
-            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (request.url.path?.startsWith("/embed/") == true) {
-                    Hg6.log("Video: HTTP ${response.statusCode} bei ${request.url.path}")
-                }
-            }
-
             // Links aus dem Player (z. B. „Auf YouTube ansehen“) in der YouTube-App öffnen, nicht hier
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (!request.isForMainFrame) return false
+                if (!request.isForMainFrame || request.isRedirect) return false
+                if (request.url.path?.startsWith("/embed/") == true) return false
                 try {
                     ctx.startActivity(Intent(Intent.ACTION_VIEW, request.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (e: Exception) { /* keine App dafür */ }
                 return true
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) Hg6.log("Video: Fehler ${error.errorCode} ${error.description}")
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame) Hg6.log("Video: HTTP ${response.statusCode}")
+            }
+
+            // Nach dem Laden einmal nachsehen, ob der Player läuft oder einen Fehler zeigt (fürs Protokoll)
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (url?.contains("/embed/") != true) return
+                view.postDelayed({
+                    try {
+                        view.evaluateJavascript(CHECK_JS) { Hg6.log("Video: " + it.trim('"')) }
+                    } catch (e: Exception) { /* Player schon weg */ }
+                }, 5000)
             }
         }
     }.also {
@@ -123,9 +127,9 @@ class PlayerHolder(private val ctx: Context) {
         val url = link?.let { YouTube.embedUrl(it) }
         if (w.tag == url) return
         w.tag = url
-        if (link != null) {
-            w.loadDataWithBaseURL(YouTube.ORIGIN + "/Laufband-App/", YouTube.page(link), "text/html", "utf-8", null)
-        } else w.loadUrl("about:blank")
+        // Der Player läuft direkt, nicht in einem Rahmen. YouTube verlangt dafür einen Referer.
+        if (url != null) w.loadUrl(url, mapOf("Referer" to YouTube.ORIGIN + "/"))
+        else w.loadUrl("about:blank")
     }
 
     fun destroy() {
