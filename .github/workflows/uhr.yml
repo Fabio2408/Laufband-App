@@ -41,20 +41,23 @@ jobs:
       - name: APK bauen
         run: gradle -p uhr assembleRelease --stacktrace --no-daemon
 
+      # Versionsnummer im Dateinamen, damit Downloads unterscheidbar bleiben
       - name: APK umbenennen
-        run: cp uhr/app/build/outputs/apk/release/app-release.apk hg6-puls.apk
+        run: |
+          echo "APK=hg6-puls-1.${{ github.run_number }}.apk" >> "$GITHUB_ENV"
+          cp uhr/app/build/outputs/apk/release/app-release.apk "hg6-puls-1.${{ github.run_number }}.apk"
 
       - name: APK prüfen
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          INFO=$("$BT/aapt2" dump badging hg6-puls.apk | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|application-label|launchable)" ; "$BT/apksigner" verify --print-certs hg6-puls.apk | grep -E "DN|SHA-256" ; ls -l hg6-puls.apk)
+          INFO=$("$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|application-label|launchable)" ; "$BT/apksigner" verify --print-certs "$APK" | grep -E "DN|SHA-256" ; ls -l "$APK")
           echo "$INFO"
           echo "::notice title=APK-Pruefung::$(echo "$INFO" | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hg6-puls
-          path: hg6-puls.apk
+          name: hg6-puls-1.${{ github.run_number }}
+          path: ${{ env.APK }}
 
       - name: Als Download veröffentlichen
         if: steps.key.outputs.signed == 'true'
@@ -63,5 +66,5 @@ jobs:
           tag_name: uhr-${{ github.run_number }}
           name: HG6 Puls für die Uhr (Version 1.${{ github.run_number }})
           body: Uhr-App, die den Puls wie ein Bluetooth-Brustgurt sendet. Installation per ADB, siehe uhr/README.md.
-          files: hg6-puls.apk
+          files: ${{ env.APK }}
           make_latest: false        # die Aufgaben-App behält „neueste Version“
