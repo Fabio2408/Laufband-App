@@ -59,7 +59,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { LaufbandTheme { Root() } }
+        val start = Demo.apply(intent) ?: 0
+        setContent { LaufbandTheme { Root(start) } }
     }
 }
 
@@ -79,9 +80,9 @@ private object Perms {
 }
 
 @Composable
-private fun Root() {
+private fun Root(startTab: Int) {
     val ctx = LocalContext.current
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var picker by remember { mutableStateOf(false) }
     var bandMenu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Training?>(null) }

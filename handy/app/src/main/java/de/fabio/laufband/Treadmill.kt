@@ -240,6 +240,27 @@ class Treadmill(private val context: Context) {
     }
 
     /**
+     * Nur für Bildschirmfotos im Test-Emulator (siehe Demo): Zustand vorgeben, ohne Verbindung.
+     * Befehle gehen dabei nirgendwohin, weil keine Bluetooth-Verbindung besteht.
+     */
+    fun demo(actual: Double?, stopped: Boolean = false, max: Double = DEFAULT_MAX, countdown: Boolean = false) {
+        val now = System.currentTimeMillis()
+        conn = Conn.READY
+        name = "CITYSPORTS-Linker"
+        this.actual = actual
+        target = actual?.takeIf { it > 0 }
+        minKmh = 1.0
+        maxKmh = max
+        this.stopped = stopped
+        hasData = actual != null
+        lastDataAt = now
+        haltAt = if (stopped) now else 0
+        startedAt = if (countdown) now else 0
+        countFrom = if (countdown) now else 0
+        goAt = 0
+    }
+
+    /**
      * Start-Countdown wie in der Web-App: 3, 2, 1 ab der Startmeldung des Bands, bleibt bei 1, bis das Band
      * anläuft, dann kurz „GO“. Leer, wenn nichts anzuzeigen ist.
      */
