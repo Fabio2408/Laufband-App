@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tachobogen mit Zeiger, im sicheren Bereich (66 von 108 dp) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M37.0,70.0 A24,24 0 1,1 71.0,70.0"
+        android:strokeWidth="6"
+        android:strokeColor="#FF3A3C43"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M37.0,70.0 A24,24 0 0,1 54.0,30.0 A24,24 0 0,1 72.5,39.0"
+        android:strokeWidth="6"
+        android:strokeColor="#FF16BFFF"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M54,54 L66.5,44.0"
+        android:strokeWidth="4.5"
+        android:strokeColor="#FFF2F3F5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M54,54 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"
+        android:fillColor="#FFF2F3F5" />
+</vector>

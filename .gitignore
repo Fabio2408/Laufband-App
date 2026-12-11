@@ -2,3 +2,8 @@ uhr/signing.jks
 uhr/.gradle/
 uhr/build/
 uhr/app/build/
+handy/signing.jks
+handy/.gradle/
+handy/build/
+handy/app/build/
+handy/local.properties
