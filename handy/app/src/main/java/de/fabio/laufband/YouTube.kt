@@ -80,5 +80,5 @@ object YouTube {
     fun page(v: Link): String = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
-</head><body><iframe src="${embedUrl(v).replace("&", "&amp;")}" title="YouTube-Video" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe></body></html>"""
+</head><body><iframe src="${embedUrl(v).replace("&", "&amp;")}" title="YouTube-Video" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" onload="console.log('HG6 Player geladen')"></iframe></body></html>"""
 }

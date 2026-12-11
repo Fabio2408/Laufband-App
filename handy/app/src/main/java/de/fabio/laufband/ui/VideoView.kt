@@ -7,7 +7,10 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -81,8 +84,26 @@ class PlayerHolder(private val ctx: Context) {
         setBackgroundColor(android.graphics.Color.BLACK)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        webChromeClient = WebChromeClient()
+        webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.message().startsWith("HG6")) {
+                    Hg6.log("Video: " + m.message().take(160))
+                }
+                return true
+            }
+        }
         webViewClient = object : WebViewClient() {
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame || request.url.host?.endsWith("youtube.com") == true) {
+                    Hg6.log("Video: Fehler ${error.errorCode} ${error.description} bei ${request.url.host}${request.url.path}")
+                }
+            }
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.url.path?.startsWith("/embed/") == true) {
+                    Hg6.log("Video: HTTP ${response.statusCode} bei ${request.url.path}")
+                }
+            }
+
             // Links aus dem Player (z. B. „Auf YouTube ansehen“) in der YouTube-App öffnen, nicht hier
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
