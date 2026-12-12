@@ -1,0 +1,12 @@
+--------- beginning of main
+12-12 00:10:39.422  4788  4788 D HG6     : Ansage: 12 Minuten. 912 Meter. 4,5 Kilometer pro Stunde. Noch 30 Minuten bis zum Tagesziel.
+12-12 00:10:51.047  5201  5201 D HG6     : Programm: Intervall 2:1
+12-12 00:10:51.047  5201  5201 D HG6     : Ansage: Intervall 2:1. Aufwärmen, 3,5 Kilometer pro Stunde.
+12-12 00:10:53.449  5201  5201 D HG6     : Ansage: 12 Minuten. 912 Meter. 3,5 Kilometer pro Stunde. Noch 30 Minuten bis zum Tagesziel.
+12-12 00:11:41.233  6772  6772 D HG6     : Ansage: 12 Minuten. 912 Meter. 4,5 Kilometer pro Stunde. Noch 30 Minuten bis zum Tagesziel.
+12-12 00:11:47.539  6772  6772 D HG6     : Video: Player bereit
+PING www.youtube.com (142.251.150.4) 56(84) bytes of data.
+
+--- www.youtube.com ping statistics ---
+1 packets transmitted, 0 received, 100% packet loss, time 0ms
+
