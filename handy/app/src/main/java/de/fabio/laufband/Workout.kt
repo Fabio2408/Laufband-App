@@ -47,6 +47,9 @@ class Workout {
         private set
     var steps = 0.0
         private set
+    /** Schritte aus Strecke und Schrittlänge, zum Vergleich mit dem Zähler des Bands. */
+    var estSteps = 0.0
+        private set
     var kcal = 0.0
         private set
     var hrMax = 0
@@ -66,12 +69,16 @@ class Workout {
         private set
     var hasKcal = false
         private set
+    var hasSteps = false
+        private set
     private var baseSec = 0.0
     private var baseM = 0.0
     private var baseKcal = 0.0
+    private var baseSteps = 0.0
     private var lastElapsed: Int? = null
     private var lastDist: Int? = null
     private var lastKcal: Int? = null
+    private var lastSteps: Int? = null
     private var sync = true
 
     val hrAvg: Int get() = if (hrTime >= 30) (hrSum / hrTime).roundToInt() else 0
@@ -85,7 +92,11 @@ class Workout {
         val m = kmh / 3.6 * dt
         if (!hasTime) sec += dt                 // Zeit/Strecke vom Band haben Vorrang, sonst selbst zählen
         if (!hasDist) meters += m
-        if (heightCm > 0) steps += m / Body.stepLength(kmh, heightCm)
+        if (heightCm > 0) {
+            val est = m / Body.stepLength(kmh, heightCm)
+            estSteps += est
+            if (!hasSteps) steps += est             // zählt das Band selbst, gilt sein Wert
+        }
         if (!hasKcal && weightKg > 0) kcal += Body.met(kmh) * weightKg / 3600.0 * dt
         if (bpm != null) {
             hrSum += bpm * dt
@@ -104,7 +115,11 @@ class Workout {
         val m = kmh / 3.6 * gapSec
         if (!hasTime) sec += gapSec             // zählt das Band selbst, deckt es die Lücke schon ab
         if (!hasDist) meters += m
-        if (heightCm > 0) steps += m / Body.stepLength(kmh, heightCm)
+        if (heightCm > 0) {
+            val est = m / Body.stepLength(kmh, heightCm)
+            estSteps += est
+            if (!hasSteps) steps += est
+        }
         lastMoveAt = now
         return m
     }
@@ -119,7 +134,7 @@ class Workout {
             }
             lastElapsed = e
             hasTime = true
-            sec = baseSec + e
+            sec = max(0.0, baseSec + e)
         }
         d.dist?.let { m ->
             if (sync) baseM = max(0.0, meters - m)
@@ -129,7 +144,7 @@ class Workout {
             }
             lastDist = m
             hasDist = true
-            meters = baseM + m
+            meters = max(0.0, baseM + m)
         }
         d.kcal?.let { k ->
             if (k >= 0) {
@@ -140,26 +155,43 @@ class Workout {
                 }
                 lastKcal = k
                 hasKcal = true
-                kcal = baseKcal + k
+                kcal = max(0.0, baseKcal + k)
             }
         }
-        if (d.elapsed != null || d.dist != null || d.kcal != null) sync = false
+        d.steps?.let { s ->
+            if (sync) baseSteps = max(0.0, steps - s)
+            else {
+                val last = lastSteps
+                if (last != null && s + 5 < last) baseSteps += last
+            }
+            lastSteps = s
+            hasSteps = true
+            steps = max(0.0, baseSteps + s)
+        }
+        if (d.elapsed != null || d.dist != null || d.kcal != null || d.steps != null) sync = false
     }
 
     fun clear() {
         id = null
-        sec = 0.0; meters = 0.0; steps = 0.0; kcal = 0.0
+        sec = 0.0; meters = 0.0; steps = 0.0; estSteps = 0.0; kcal = 0.0
         hrSum = 0.0; hrTime = 0.0; hrMax = 0
         lastMoveAt = 0L; lastSampleAt = 0L
         samples.clear()
-        resetBand()
+        rebaseBand()
     }
 
-    private fun resetBand() {
-        baseSec = 0.0; baseM = 0.0; baseKcal = 0.0
-        lastElapsed = null; lastDist = null; lastKcal = null
-        hasTime = false; hasDist = false; hasKcal = false
-        sync = true
+    /**
+     * Was das Band bis jetzt gezählt hat, gehört zum abgeschlossenen Training. Pakete, die nach dem Beenden
+     * noch mit den alten Ständen kommen, zählen darum nicht neu; setzt das Band auf 0, beginnt es sauber.
+     */
+    private fun rebaseBand() {
+        val known = lastElapsed != null || lastDist != null || lastKcal != null || lastSteps != null
+        baseSec = -(lastElapsed ?: 0).toDouble()
+        baseM = -(lastDist ?: 0).toDouble()
+        baseKcal = -(lastKcal ?: 0).toDouble()
+        baseSteps = -(lastSteps ?: 0).toDouble()
+        hasTime = false; hasDist = false; hasKcal = false; hasSteps = false
+        sync = !known
     }
 }
 

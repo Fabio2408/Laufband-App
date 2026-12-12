@@ -206,7 +206,7 @@ private fun TrainingCard(t: Training, modifier: Modifier, onDelete: () -> Unit) 
         if (extra.isNotEmpty()) Muted(extra.joinToString(", "), Modifier.padding(bottom = 10.dp))
         Row(Modifier.fillMaxWidth()) {
             Stat("Dauer", Fmt.clock(t.sec.toDouble()), Modifier.weight(1f))
-            Stat("Schritte, ca.", String.format(de, "%,d", t.steps), Modifier.weight(1f))
+            Stat(if (t.stepsBand) "Schritte" else "Schritte, ca.", String.format(de, "%,d", t.steps), Modifier.weight(1f))
             Stat("Ø km/h", if (t.sec > 0) Fmt.kmh(t.m.toDouble() / t.sec * 3.6) else "–", Modifier.weight(1f))
         }
     }

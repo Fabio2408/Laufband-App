@@ -135,6 +135,7 @@ class Pulse(private val context: Context) {
         conn = Conn.READY
         lastRemoteWrite = 0
         Hg6.log("Puls verbunden: $name" + if (remote) " (mit Uhr-Fernsteuerung)" else "")
+        Hg6.status("Puls verbunden")                     // ersetzt eine ältere Warnung zum Puls
         Hg6.changed()
         return true
     }

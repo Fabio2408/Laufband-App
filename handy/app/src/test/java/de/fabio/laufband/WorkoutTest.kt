@@ -81,6 +81,40 @@ class WorkoutTest {
     }
 
     @Test
+    fun spaetePaketeNachBeendenZaehlenNicht() {
+        val w = Workout()
+        w.begin(0)
+        w.applyBand(TreadmillData(kmh = 0.0, dist = 180, kcal = 9, elapsed = 171, steps = 321))
+        w.clear()
+        // Das Band schickt noch einmal die alten Stände, dann setzt es auf 0
+        w.applyBand(TreadmillData(kmh = 0.0, dist = 180, kcal = 9, elapsed = 171, steps = 321))
+        assertEquals(0.0, w.sec, 0.0)
+        assertEquals(0.0, w.steps, 0.0)
+        w.applyBand(TreadmillData(kmh = 0.0, dist = 0, kcal = 0, elapsed = 0, steps = 0))
+        assertEquals(0.0, w.sec, 0.0)
+        w.begin(1000)
+        w.applyBand(TreadmillData(kmh = 3.5, dist = 3, kcal = 0, elapsed = 5, steps = 8))
+        assertEquals(5.0, w.sec, 0.0)
+        assertEquals(3.0, w.meters, 0.0)
+        assertEquals(8.0, w.steps, 0.0)
+    }
+
+    @Test
+    fun schritteVomBandHabenVorrang() {
+        val w = Workout()
+        w.begin(0)
+        w.applyBand(TreadmillData(kmh = 3.5, dist = 0, kcal = 0, elapsed = 0, steps = 0))
+        w.move(3.5, 10.0, 180, 0, null, 10_000)
+        w.applyBand(TreadmillData(kmh = 3.5, dist = 10, kcal = 0, elapsed = 10, steps = 16))
+        assertEquals(16.0, w.steps, 0.0)
+        assertTrue(w.estSteps > 0)
+        // Pause: Zähler läuft weiter; nach echtem Stopp beginnt er bei 0 und wird überbrückt
+        w.applyBand(TreadmillData(kmh = 3.5, dist = 12, kcal = 0, elapsed = 12, steps = 20))
+        w.applyBand(TreadmillData(kmh = 3.5, dist = 1, kcal = 0, elapsed = 1, steps = 2))
+        assertEquals(22.0, w.steps, 0.0)
+    }
+
+    @Test
     fun formate() {
         assertEquals("3,5", Fmt.kmh(3.5))
         assertEquals("1:05", Fmt.clock(65.0))

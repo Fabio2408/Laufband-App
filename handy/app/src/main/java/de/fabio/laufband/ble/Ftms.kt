@@ -30,6 +30,7 @@ data class TreadmillData(
     val dist: Int? = null,      // Meter
     val kcal: Int? = null,
     val elapsed: Int? = null,   // Sekunden
+    val steps: Int? = null,     // Schrittzähler des Bands (HG6, nicht im FTMS-Standard)
 )
 
 object Ftms {
@@ -45,7 +46,8 @@ object Ftms {
         var dist: Int? = null
         var kcal: Int? = null
         var elapsed: Int? = null
-        fun out() = TreadmillData(kmh, dist, kcal, elapsed)
+        var steps: Int? = null
+        fun out() = TreadmillData(kmh, dist, kcal, elapsed, steps)
         fun need(n: Int) = o + n <= v.size
 
         if ((flags and 0x001) == 0) {                       // aktuelles Tempo (fehlt, wenn Bit 0 gesetzt)
@@ -70,7 +72,14 @@ object Ftms {
         if ((flags and 0x200) != 0) o += 1                  // Metabolisches Äquivalent
         if ((flags and 0x400) != 0) {                       // vergangene Zeit in Sekunden
             if (!need(2)) return out()
-            elapsed = u16(v, o)
+            elapsed = u16(v, o); o += 2
+        }
+        if ((flags and 0x800) != 0) o += 2                  // Restzeit
+        if ((flags and 0x1000) != 0) o += 4                 // Kraft am Band + Leistung
+        // Bit 13 ist im Standard frei. Das HG6 schickt dort 24 Bit, die wie ein Schrittzähler laufen:
+        // rund 95 pro Minute bei 3,5 km/h, 117 bei 5 km/h, weiter beim Auslaufen, 0 nach echtem Stopp.
+        if ((flags and 0x2000) != 0 && need(3)) {
+            steps = u8(v, o) or (u8(v, o + 1) shl 8) or (u8(v, o + 2) shl 16)
         }
         return out()
     }

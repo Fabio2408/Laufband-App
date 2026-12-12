@@ -37,6 +37,19 @@ class FtmsTest {
     }
 
     @Test
+    fun schrittzaehlerDesHg6() {
+        // Echtes Paket vom 12.12.: 5,0 km/h, 180 m, 9 kcal, 171 s, Schrittzähler 301
+        val d = Ftms.parseTreadmill(
+            bytes(0x84, 0x25, 0xf4, 0x01, 0xb4, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0xab, 0x00, 0x2d, 0x01, 0x00),
+        )
+        assertEquals(5.0, d.kmh!!, 0.001)
+        assertEquals(180, d.dist)
+        assertEquals(9, d.kcal)
+        assertEquals(171, d.elapsed)
+        assertEquals(301, d.steps)
+    }
+
+    @Test
     fun uebersprungeneFelder() {
         // Flags 0x040C: Strecke, Neigung (übersprungen), Zeit
         val d = Ftms.parseTreadmill(

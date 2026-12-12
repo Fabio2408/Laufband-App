@@ -204,6 +204,7 @@ object Hg6 {
                 hrSec = if (w.hrTime >= 30) w.hrTime.roundToInt() else 0,
                 health = history.get(id)?.health ?: false,
                 prog = Prog.name,
+                stepsBand = w.hasSteps,
             ),
         )
         history.saveSamples(id, w.samples)
@@ -214,6 +215,9 @@ object Hg6 {
     fun finish() {
         persist()
         val id = workout.id
+        if (id != null && workout.hasSteps) {
+            log("Schritte: Band ${workout.steps.roundToInt()}, geschätzt ${workout.estSteps.roundToInt()}")
+        }
         workout.clear()
         Prog.clear()
         Sound.sync(0.0, 0.0)

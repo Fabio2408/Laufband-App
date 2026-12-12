@@ -252,15 +252,33 @@ private fun HealthCard() {
             Health.State.UNAVAILABLE -> "Health Connect ist auf diesem Handy nicht verfügbar." to null
         }
         Muted(
-            "$text Damit sie in Samsung Health erscheinen, dort die Verbindung mit Health Connect einschalten.",
+            "$text Health Connect ist ab Android 14 fest eingebaut und hat kein eigenes App-Symbol. " +
+                "Damit Trainings in Samsung Health erscheinen, muss Samsung Health sie lesen dürfen: " +
+                "in Samsung Health unter Einstellungen › Health Connect › App-Berechtigungen › Samsung Health.",
             Modifier.padding(top = 6.dp), size = 12.8.sp,
         )
-        if (button != null) {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                Pill(button, Modifier.weight(1f)) {
-                    when (state) {
-                        Health.State.INSTALL -> openHealthStore(ctx)
-                        else -> ask.launch(Health.PERMISSIONS)
+        val available = state != null && state != Health.State.UNAVAILABLE && state != Health.State.INSTALL
+        if (button != null || available) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (button != null) {
+                    Pill(button, Modifier.weight(1f)) {
+                        when (state) {
+                            Health.State.INSTALL -> openHealthStore(ctx)
+                            // Ist schon alles erlaubt, zeigt Android keine Abfrage: dann die Einstellungen öffnen
+                            Health.State.ALL -> if (!Health.open(ctx, appPermissions = true)) {
+                                Hg6.status("Health Connect lässt sich nicht öffnen", true)
+                            }
+                            else -> ask.launch(Health.PERMISSIONS)
+                        }
+                    }
+                }
+                if (available && state != Health.State.ALL) {
+                    Pill("Health Connect öffnen", Modifier.weight(1f)) {
+                        if (!Health.open(ctx, appPermissions = false)) Hg6.status("Health Connect lässt sich nicht öffnen", true)
+                    }
+                } else if (available) {
+                    Pill("Daten ansehen", Modifier.weight(1f)) {
+                        if (!Health.open(ctx, appPermissions = false)) Hg6.status("Health Connect lässt sich nicht öffnen", true)
                     }
                 }
             }

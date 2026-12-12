@@ -1,6 +1,8 @@
 package de.fabio.laufband
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
@@ -51,6 +53,27 @@ object Health {
         }
     } catch (e: Exception) {
         State.UNAVAILABLE
+    }
+
+    /**
+     * Health Connect öffnen: die Berechtigungen dieser App oder die Übersicht.
+     * Ab Android 14 ist Health Connect Teil des Systems und hat kein eigenes App-Symbol.
+     */
+    fun open(ctx: Context, appPermissions: Boolean): Boolean {
+        val intents = buildList {
+            if (appPermissions && Build.VERSION.SDK_INT >= 34) {
+                add(Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS").putExtra(Intent.EXTRA_PACKAGE_NAME, ctx.packageName))
+            }
+            if (Build.VERSION.SDK_INT >= 34) add(Intent("android.health.connect.action.HEALTH_HOME_SETTINGS"))
+            add(Intent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"))
+        }
+        for (i in intents) {
+            try {
+                ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (e: ActivityNotFoundException) { /* nächster Versuch */ } catch (e: SecurityException) { /* nächster Versuch */ }
+        }
+        return false
     }
 
     suspend fun save(ctx: Context, t: Training, hr: List<Pair<Long, Int>>): Result {
