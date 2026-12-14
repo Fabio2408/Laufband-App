@@ -34,8 +34,5 @@ shot videolink 20
 adb logcat -d -s HG6:D > bilder/protokoll.txt || true
 adb shell ping -c 1 -W 5 www.youtube.com >> bilder/protokoll.txt 2>&1 || true
 shot vollbild 15
-shot video3 25
-shot video4 25
-adb logcat -d -s HG6:D > bilder/protokoll.txt || true
 adb shell wm size; adb shell wm density
 ls -la bilder

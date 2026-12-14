@@ -18,7 +18,6 @@ object Video {
         "for(var i=0;i<d.length;i+=4)s+=d[i]+d[i+1]+d[i+2];h=', Helligkeit '+Math.round(s/768);}catch(e){h=', Helligkeit ?';}" +
         "return v.videoWidth+'x'+v.videoHeight+(v.paused?', pausiert':', läuft')+(q?', '+q.totalVideoFrames+' Bilder':'')+h" +
         "+(document.getElementById('hg6canvas')?', Spiegel':'');})()"
-    private const val LOOK_KEY = "video.darstellung"
 
     var mode by mutableStateOf(false)
         private set
@@ -38,46 +37,20 @@ object Video {
     /** Der Player, sobald die Oberfläche ihn angelegt hat. */
     var player: WebView? = null
 
-    /**
-     * Darstellung des Players. 1: eigene Grafikebene (Standard). 2: direkt, mit durchsichtigem Hintergrund.
-     * 3: klassisches Android-Element über der Oberfläche. 4: Bild wird in eine Zeichenfläche kopiert.
-     * Auf manchen Geräten bleibt das Videobild schwarz, während der Ton läuft.
-     */
-    var look by mutableIntStateOf(1)
-        private set
     private var lastStats = ""
 
-    /** Anzahl der Darstellungen zum Durchprobieren. */
-    const val LOOKS = 4
-
-    fun init() {
-        look = Hg6.prefs.getInt(LOOK_KEY, 1).takeIf { it in 1..LOOKS } ?: 1
-    }
-
-    /** Nur für die Bildschirmfotos: Darstellung setzen und das Video stumm starten. */
-    var autoplay = false
-        private set
-
-    fun demo(n: Int) {
-        look = n
-        autoplay = true
-    }
-
-    fun switchLook() {
-        look = look % LOOKS + 1
-        Hg6.prefs.edit().putInt(LOOK_KEY, look).apply()
-        Hg6.log("Video: Darstellung $look")
-        Hg6.status("Video-Darstellung $look. Bitte das Video neu starten.")
-    }
-
-    /** Zustand des Videos ins Protokoll, nur wenn er sich geändert hat. */
+    /**
+     * Zustand des Videos ins Protokoll (Auflösung, läuft/pausiert, Spiegel), nur wenn er sich ändert.
+     * Bildzahl und Helligkeit stehen dabei, lösen aber allein keinen neuen Eintrag aus.
+     */
     fun stats() {
         try {
             player?.evaluateJavascript(STATS_JS) {
                 val s = it.trim('"')
-                if (s != lastStats && s != "null") {
-                    lastStats = s
-                    Hg6.log("Video: $s (Darstellung $look)")
+                val key = s.replace(Regex(", \\d+ Bilder|, Helligkeit [\\d?]+"), "")
+                if (key != lastStats && s != "null") {
+                    lastStats = key
+                    Hg6.log("Video: $s")
                 }
             }
         } catch (e: Exception) { /* Player noch nicht bereit */ }

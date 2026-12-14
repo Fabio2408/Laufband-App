@@ -50,12 +50,10 @@ object Demo {
                 Prog.picked = "zone"
             }
             "video" -> { t.demo(null); Video.useVideo(true) }
-            "videolink", "vollbild", "video3", "video4" -> {
+            "videolink", "vollbild" -> {
                 running()
                 t.demo(4.5)
                 Video.useVideo(true)
-                // Für die Bildschirmfotos: Darstellung wählen und stumm abspielen
-                if (mode == "video3" || mode == "video4") Video.demo(mode.last() - '0')
                 Video.open("https://www.youtube.com/watch?v=M7lc1UVf-VE")
                 if (mode == "vollbild") Video.enterFull()
             }
