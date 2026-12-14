@@ -1,0 +1,17 @@
+--------- beginning of main
+12-14 18:13:22.659  4732  4732 D HG6     : Ansage: 12 Minuten. 912 Meter. 4,5 Kilometer pro Stunde.
+12-14 18:13:22.812  4732  4732 D HG6     : Ansage: Tagesziel erreicht.
+12-14 18:13:22.813  4732  4732 D HG6     : Tagesziel erreicht: 30 Minuten
+12-14 18:13:33.579  5126  5126 D HG6     : Programm: Intervall 2:1
+12-14 18:13:33.579  5126  5126 D HG6     : Ansage: Intervall 2:1. Aufwärmen, 3,5 Kilometer pro Stunde.
+12-14 18:13:35.620  5126  5126 D HG6     : Ansage: 12 Minuten. 912 Meter. 3,5 Kilometer pro Stunde.
+12-14 18:14:18.379  7024  7024 D HG6     : Video: WebView 113.0.5672.136
+12-14 18:14:20.072  7024  7024 D HG6     : Ansage: 12 Minuten. 912 Meter. 4,5 Kilometer pro Stunde.
+12-14 18:14:23.458  7024  7024 D HG6     : Video: Spiegel an
+12-14 18:14:28.238  7024  7024 D HG6     : Video: Player bereit
+12-14 18:14:34.189  7024  7024 D HG6     : Video: 0x0, pausiert, 0 Bilder, Helligkeit 0, Spiegel
+PING www.youtube.com (142.251.155.4) 56(84) bytes of data.
+
+--- www.youtube.com ping statistics ---
+1 packets transmitted, 0 received, 100% packet loss, time 0ms
+
