@@ -1,10 +1,12 @@
 package de.fabio.laufband.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
@@ -14,6 +16,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +42,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +53,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -70,7 +78,6 @@ import de.fabio.laufband.Pulse
 import de.fabio.laufband.Treadmill
 import de.fabio.laufband.Video
 import de.fabio.laufband.YouTube
-import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -82,9 +89,32 @@ private const val CHECK_JS = "(function(){var e=document.querySelector('.ytp-err
     "if(e&&e.innerText.trim())return 'Fehler: '+e.innerText.replace(/\\s+/g,' ').slice(0,120);" +
     "return document.querySelector('video')?'Player bereit':'kein Player';})()"
 
-/** Ein WebView für die ganze App. Er wandert zwischen Karte und Vollbild, ohne neu zu laden. */
+/**
+ * Darstellung 4: Das Bild des Videos wird laufend in eine Zeichenfläche über dem Video kopiert.
+ * Bilder und Zeichenflächen zeigt das Handy an, nur die Videofläche selbst bleibt dort schwarz.
+ */
+private const val MIRROR_JS = "(function(){if(window.__hg6m)return 'Spiegel schon an';window.__hg6m=1;" +
+    "var v=null,c=null,x=null,last=-1,lastT=0;" +
+    "function attach(){var n=document.querySelector('video');if(!n||n===v)return;v=n;last=-1;" +
+    "if(c)c.remove();c=document.createElement('canvas');c.id='hg6canvas';" +
+    "c.style.cssText='position:absolute;pointer-events:none;left:0;top:0;width:0;height:0';" +
+    "v.parentNode.insertBefore(c,v.nextSibling);x=c.getContext('2d');}" +
+    "function tick(t){requestAnimationFrame(tick);if(!v||!v.videoWidth||t-lastT<30)return;lastT=t;" +
+    "var w=v.videoWidth,h=v.videoHeight;if(c.width!==w||c.height!==h){c.width=w;c.height=h;last=-1;}" +
+    "c.style.left=v.offsetLeft+'px';c.style.top=v.offsetTop+'px';" +
+    "c.style.width=v.offsetWidth+'px';c.style.height=v.offsetHeight+'px';" +
+    "if(v.currentTime===last)return;last=v.currentTime;try{x.drawImage(v,0,0,w,h);}catch(e){}}" +
+    "setInterval(attach,1000);attach();requestAnimationFrame(tick);return 'Spiegel an';})()"
+
+/**
+ * Ein WebView für die ganze App. Er wandert zwischen Karte und Vollbild, ohne neu zu laden.
+ * Darstellung 3 legt ihn als klassisches Android-Element über die Oberfläche statt hinein.
+ */
 class PlayerHolder(private val ctx: Context) {
     private var web: WebView? = null
+    private var applied = 0                      // zuletzt eingestellte Darstellung
+    private var owner: Any? = null               // welcher Platzhalter den Player gerade trägt (Darstellung 3)
+    private val root: ViewGroup? get() = (ctx as? Activity)?.findViewById(android.R.id.content)
 
     @SuppressLint("SetJavaScriptEnabled")
     fun get(): WebView = web ?: WebView(ctx).apply {
@@ -114,6 +144,7 @@ class PlayerHolder(private val ctx: Context) {
             // Nach dem Laden einmal nachsehen, ob der Player läuft oder einen Fehler zeigt (fürs Protokoll)
             override fun onPageFinished(view: WebView, url: String?) {
                 if (url?.contains("/embed/") != true) return
+                if (Video.look == 4) view.evaluateJavascript(MIRROR_JS) { Hg6.log("Video: " + it.trim('"')) }
                 view.postDelayed({
                     try {
                         view.evaluateJavascript(CHECK_JS) { Hg6.log("Video: " + it.trim('"')) }
@@ -129,12 +160,14 @@ class PlayerHolder(private val ctx: Context) {
 
     /** Video laden, wenn es noch nicht geladen ist. */
     fun show(w: WebView, link: YouTube.Link?, look: Int) {
-        // Darstellung 1: eigene Grafikebene, das Video wird darin mitgezeichnet.
-        // Darstellung 2: direkt und durchsichtig, das System darf das Video als eigene Fläche einblenden.
-        val type = if (look == 1) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
-        if (w.layerType != type) {
-            w.setLayerType(type, null)
-            w.setBackgroundColor(if (look == 1) android.graphics.Color.BLACK else android.graphics.Color.TRANSPARENT)
+        // 1: eigene Grafikebene. 2: direkt und durchsichtig. 3: klassisches Element über der Oberfläche.
+        // 4: wie 2, dazu wird das Bild in eine Zeichenfläche kopiert.
+        if (applied != look) {
+            applied = look
+            w.setLayerType(if (look == 1) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null)
+            w.setBackgroundColor(
+                if (look == 2 || look == 4) android.graphics.Color.TRANSPARENT else android.graphics.Color.BLACK,
+            )
             w.tag = null                                 // neu laden, damit das Video die neue Darstellung nutzt
         }
         val url = link?.let { YouTube.embedUrl(it) }
@@ -143,6 +176,49 @@ class PlayerHolder(private val ctx: Context) {
         // Der Player läuft direkt, nicht in einem Rahmen. YouTube verlangt dafür einen Referer.
         if (url != null) w.loadUrl(url, mapOf("Referer" to YouTube.ORIGIN + "/"))
         else w.loadUrl("about:blank")
+    }
+
+    /** Darstellung 3: Player über den Platzhalter legen, auf den sichtbaren Teil zugeschnitten. */
+    fun place(token: Any, c: LayoutCoordinates) {
+        val r = root ?: return
+        val w = get()
+        owner = token
+        val width = c.size.width
+        val height = c.size.height
+        if (w.parent !== r) {
+            (w.parent as? ViewGroup)?.removeView(w)
+            r.addView(w, FrameLayout.LayoutParams(width, height))
+        } else if (w.layoutParams.width != width || w.layoutParams.height != height) {
+            w.layoutParams = FrameLayout.LayoutParams(width, height)
+        }
+        val pos = c.positionInWindow()
+        val at = IntArray(2)
+        r.getLocationInWindow(at)
+        w.translationX = pos.x - at[0]
+        w.translationY = pos.y - at[1]
+        val vis = c.boundsInWindow()
+        val clip = Rect(
+            (vis.left - pos.x).roundToInt(), (vis.top - pos.y).roundToInt(),
+            (vis.right - pos.x).roundToInt(), (vis.bottom - pos.y).roundToInt(),
+        )
+        if (clip.isEmpty) {
+            w.visibility = View.INVISIBLE
+        } else {
+            w.visibility = View.VISIBLE
+            w.clipBounds = clip
+        }
+    }
+
+    /** Darstellung 3: Platzhalter verschwindet, Player aus der Oberfläche nehmen. */
+    fun unplace(token: Any) {
+        if (owner !== token) return
+        owner = null
+        val w = web ?: return
+        if (w.parent === root) root?.removeView(w)
+        w.clipBounds = null
+        w.translationX = 0f
+        w.translationY = 0f
+        w.visibility = View.VISIBLE
     }
 
     fun destroy() {
@@ -157,6 +233,14 @@ class PlayerHolder(private val ctx: Context) {
 
 @Composable
 fun PlayerView(holder: PlayerHolder, modifier: Modifier) {
+    if (Video.look == 3) {
+        val token = remember { Any() }
+        val link = Video.link
+        Box(modifier.background(Color.Black).onGloballyPositioned { holder.place(token, it) })
+        LaunchedEffect(link) { holder.show(holder.get(), link, 3) }
+        DisposableEffect(token) { onDispose { holder.unplace(token) } }
+        return
+    }
     AndroidView(
         factory = { holder.get().also { (it.parent as? ViewGroup)?.removeView(it) } },
         modifier = modifier,
@@ -232,16 +316,10 @@ fun VideoCard(player: @Composable (Modifier) -> Unit) {
                 Pill("Anderes Video", Modifier.weight(1f)) { Video.other() }
             }
             Text(
-                "Bild bleibt schwarz? Darstellung ${if (Video.look == 1) 2 else 1} probieren",
+                "Bild bleibt schwarz? Darstellung ${Video.look % Video.LOOKS + 1} probieren",
                 Modifier.fillMaxWidth().clickable { Video.switchLook() }.padding(top = 10.dp, bottom = 4.dp),
                 fontSize = 12.8.sp, color = C.muted, textAlign = TextAlign.Center,
             )
-            LaunchedEffect(link) {
-                while (true) {
-                    delay(15_000)
-                    Video.stats()
-                }
-            }
         }
         if (Video.pickerShown) {
             var text by remember { mutableStateOf("") }

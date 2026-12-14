@@ -135,10 +135,13 @@ object Hg6 {
         Video.init()
         lastTick = System.currentTimeMillis()
         scope.launch {
+            var n = 0
             while (true) {
                 delay(1000)
                 tick()
                 pulse.sendRemoteState()
+                // Video: alle 15 s ins Protokoll, ob Bilder ankommen (auch im Vollbild)
+                if (++n % 15 == 0 && Video.mode && Video.link != null) Video.stats()
             }
         }
     }
