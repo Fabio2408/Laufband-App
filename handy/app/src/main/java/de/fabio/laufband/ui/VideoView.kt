@@ -145,6 +145,11 @@ class PlayerHolder(private val ctx: Context) {
             override fun onPageFinished(view: WebView, url: String?) {
                 if (url?.contains("/embed/") != true) return
                 if (Video.look == 4) view.evaluateJavascript(MIRROR_JS) { Hg6.log("Video: " + it.trim('"')) }
+                if (Video.autoplay) {
+                    view.postDelayed({
+                        view.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.muted=true;v.play();}})()", null)
+                    }, 2000)
+                }
                 view.postDelayed({
                     try {
                         view.evaluateJavascript(CHECK_JS) { Hg6.log("Video: " + it.trim('"')) }

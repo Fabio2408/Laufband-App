@@ -54,6 +54,15 @@ object Video {
         look = Hg6.prefs.getInt(LOOK_KEY, 1).takeIf { it in 1..LOOKS } ?: 1
     }
 
+    /** Nur für die Bildschirmfotos: Darstellung setzen und das Video stumm starten. */
+    var autoplay = false
+        private set
+
+    fun demo(n: Int) {
+        look = n
+        autoplay = true
+    }
+
     fun switchLook() {
         look = look % LOOKS + 1
         Hg6.prefs.edit().putInt(LOOK_KEY, look).apply()
