@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -15,6 +16,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +70,7 @@ import de.fabio.laufband.Pulse
 import de.fabio.laufband.Treadmill
 import de.fabio.laufband.Video
 import de.fabio.laufband.YouTube
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -120,10 +124,19 @@ class PlayerHolder(private val ctx: Context) {
     }.also {
         web = it
         Video.player = it
+        WebView.getCurrentWebViewPackage()?.let { p -> Hg6.log("Video: WebView ${p.versionName}") }
     }
 
     /** Video laden, wenn es noch nicht geladen ist. */
-    fun show(w: WebView, link: YouTube.Link?) {
+    fun show(w: WebView, link: YouTube.Link?, look: Int) {
+        // Darstellung 1: eigene Grafikebene, das Video wird darin mitgezeichnet.
+        // Darstellung 2: direkt und durchsichtig, das System darf das Video als eigene Fläche einblenden.
+        val type = if (look == 1) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+        if (w.layerType != type) {
+            w.setLayerType(type, null)
+            w.setBackgroundColor(if (look == 1) android.graphics.Color.BLACK else android.graphics.Color.TRANSPARENT)
+            w.tag = null                                 // neu laden, damit das Video die neue Darstellung nutzt
+        }
         val url = link?.let { YouTube.embedUrl(it) }
         if (w.tag == url) return
         w.tag = url
@@ -147,7 +160,7 @@ fun PlayerView(holder: PlayerHolder, modifier: Modifier) {
     AndroidView(
         factory = { holder.get().also { (it.parent as? ViewGroup)?.removeView(it) } },
         modifier = modifier,
-        update = { holder.show(it, Video.link) },
+        update = { holder.show(it, Video.link, Video.look) },
     )
 }
 
@@ -217,6 +230,17 @@ fun VideoCard(player: @Composable (Modifier) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("Vollbild", Modifier.weight(1f)) { Video.enterFull() }
                 Pill("Anderes Video", Modifier.weight(1f)) { Video.other() }
+            }
+            Text(
+                "Bild bleibt schwarz? Darstellung ${if (Video.look == 1) 2 else 1} probieren",
+                Modifier.fillMaxWidth().clickable { Video.switchLook() }.padding(top = 10.dp, bottom = 4.dp),
+                fontSize = 12.8.sp, color = C.muted, textAlign = TextAlign.Center,
+            )
+            LaunchedEffect(link) {
+                while (true) {
+                    delay(15_000)
+                    Video.stats()
+                }
             }
         }
         if (Video.pickerShown) {

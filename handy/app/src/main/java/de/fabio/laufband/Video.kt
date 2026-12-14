@@ -10,6 +10,11 @@ import androidx.compose.runtime.setValue
 object Video {
     private const val KEY = "video"
     private const val PAUSE_JS = "(function(){var v=document.querySelector('video');if(v)v.pause();})()"
+    // Fürs Protokoll: Werden Bilder dekodiert, obwohl die Anzeige schwarz bleibt?
+    private const val STATS_JS = "(function(){var v=document.querySelector('video');if(!v)return 'kein Video';" +
+        "var q=v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():null;" +
+        "return v.videoWidth+'x'+v.videoHeight+(v.paused?', pausiert':', läuft')+(q?', '+q.totalVideoFrames+' Bilder':'');})()"
+    private const val LOOK_KEY = "video.darstellung"
 
     var mode by mutableStateOf(false)
         private set
@@ -28,6 +33,38 @@ object Video {
 
     /** Der Player, sobald die Oberfläche ihn angelegt hat. */
     var player: WebView? = null
+
+    /**
+     * Darstellung des Players. 1: eigene Grafikebene (Standard). 2: direkt, mit durchsichtigem Hintergrund.
+     * Auf manchen Geräten bleibt das Bild in einer der beiden schwarz, während der Ton läuft.
+     */
+    var look by mutableIntStateOf(1)
+        private set
+    private var lastStats = ""
+
+    fun init() {
+        look = Hg6.prefs.getInt(LOOK_KEY, 1).takeIf { it in 1..2 } ?: 1
+    }
+
+    fun switchLook() {
+        look = if (look == 1) 2 else 1
+        Hg6.prefs.edit().putInt(LOOK_KEY, look).apply()
+        Hg6.log("Video: Darstellung $look")
+        Hg6.status("Video-Darstellung $look. Bitte das Video neu starten.")
+    }
+
+    /** Zustand des Videos ins Protokoll, nur wenn er sich geändert hat. */
+    fun stats() {
+        try {
+            player?.evaluateJavascript(STATS_JS) {
+                val s = it.trim('"')
+                if (s != lastStats && s != "null") {
+                    lastStats = s
+                    Hg6.log("Video: $s (Darstellung $look)")
+                }
+            }
+        } catch (e: Exception) { /* Player noch nicht bereit */ }
+    }
 
     fun last(): String? = Hg6.prefs.getString(KEY, null)
 

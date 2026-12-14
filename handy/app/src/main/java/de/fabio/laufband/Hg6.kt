@@ -132,6 +132,7 @@ object Hg6 {
         pulse = Pulse(app)
         Prog.init()
         Sound.init(app)
+        Video.init()
         lastTick = System.currentTimeMillis()
         scope.launch {
             while (true) {
