@@ -1,0 +1,67 @@
+name: Aufgaben-App (Android-APK)
+
+on:
+  push:
+    paths:
+      - 'todo-app/**'
+      - '.github/workflows/todo-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: todo-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: APK bauen
+        working-directory: todo-app/android
+        run: |
+          VERSION_CODE=$(git rev-list --count HEAD)
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          export VERSION_CODE
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log
+
+      - name: Build-Fehler als Hinweis ausgeben
+        if: failure()
+        working-directory: todo-app/android
+        run: |
+          msg=$( (grep -nE "error:|ERROR|What went wrong|FAILURE|Exception|> " build.log || tail -n 60 build.log) | head -n 80 \
+            | sed -e 's/%/%25/g' | sed -e ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Build fehlgeschlagen::${msg}"
+
+      - name: APK als Build-Artefakt
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aufgaben-${{ env.VERSION_CODE }}
+          path: todo-app/android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Download-Seite (Release) anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp todo-app/android/app/build/outputs/apk/release/app-release.apk Aufgaben.apk
+          TAG="aufgaben-v1.0.${VERSION_CODE}"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" Aufgaben.apk \
+            --target "$GITHUB_SHA" \
+            --title "Aufgaben 1.0.${VERSION_CODE}" \
+            --latest \
+            --notes "ToDo-App für Android (Privat/Arbeit). Auf dem Handy **Aufgaben.apk** herunterladen und öffnen. Beim ersten Mal die Installation aus dieser Quelle erlauben. Neue Versionen lassen sich einfach darüber installieren, die Aufgaben bleiben erhalten."
